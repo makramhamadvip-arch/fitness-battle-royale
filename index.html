@@ -815,19 +815,32 @@
     flex:1 1 0;border-radius:0;border:0;outline:none;transition:flex .45s ease}
   body[data-duelroom="1"] #oppTile{order:1}
   body[data-duelroom="1"] #lobbyPreview{order:2}
-  body[data-duelroom="1"] #mmBarWrap,
-  body[data-duelroom="1"] .lobby-actions{display:none}
+  body[data-duelroom="1"] #mmBarWrap{display:none}
+  /* 1V1 ready: one big clear button floating over your half; the match
+     starts only after both players tap it */
+  body[data-duelroom="1"] .lobby-actions{position:absolute;z-index:7;
+    inset-inline:16px;
+    bottom:calc(18px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
+  body[data-duelroom="1"] #btnReady{min-height:74px;border-radius:24px;
+    font-size:clamp(23px,6.8vw,28px);font-weight:900;
+    box-shadow:0 10px 28px rgba(143,29,36,.38)}
+  body[data-duelroom="1"] #btnReady.ready{background:rgba(251,251,252,.97);
+    color:var(--accent);box-shadow:inset 0 0 0 2.5px rgba(191,42,48,.7),
+    0 8px 24px rgba(52,58,64,.22)}
+  body[data-duelroom="1"] #btnReady:disabled{opacity:.72}
+  body[data-duelroom="1"] #lobbyPreview .tile-name{
+    bottom:calc(160px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
   body[data-duelroom="1"] #roomStatus{position:absolute;z-index:6;
-    bottom:calc(20px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
-    left:50%;transform:translateX(-50%);white-space:nowrap;
+    bottom:calc(106px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    left:50%;transform:translateX(-50%);white-space:nowrap;max-width:94vw;
     display:flex;align-items:center;gap:9px;
     background:rgba(251,251,252,.94);border:1px solid var(--line);border-radius:999px;
-    padding:11px 22px;font-size:21px;min-height:0;
+    padding:10px 19px;font-size:19px;min-height:0;
     box-shadow:0 4px 18px rgba(52,58,64,.16)}
   body[data-duelroom="1"] #roomStatus::before{content:"";width:10px;height:10px;
     border-radius:50%;background:var(--accent);flex:none;animation:pulse 1.2s infinite}
   body[data-duelroom="1"] .net-status{position:absolute;z-index:7;inset-inline:16px;
-    bottom:calc(84px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    bottom:calc(164px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
     background:rgba(251,251,252,.95);border-radius:16px;padding:10px 14px}
 
   /* ============ Arena: contestant squares from the first second ============ */
@@ -6631,7 +6644,8 @@ function lkConnectRoom(code, isHost, name, opts){
   NET.autoSuppressed = false; NET.readyBusy = false; NET.camReady = false;
   NET.waitEndsAt = 0; NET.matchPlayers = []; NET.matchPlayerIds = []; NET.matchKind = "";
   NET.matchTotal = 0; NET.startReason = ""; NET.matchRunning = false;
-  NET.mode = "camera"; NET.autoReady = true; NET.camSettled = false; NET.matchRound = 0;
+  NET.mode = "camera"; NET.autoReady = NET.format !== "duel";
+  NET.readyIntent = false; NET.camSettled = false; NET.matchRound = 0;
   NET.publicRoom = !!(opts && opts.public);
   NET.dailyRoom = !!(opts && opts.daily);
   NET.dailyDate = NET.dailyRoom ? String(opts.dailyDate || "") : "";
@@ -6719,7 +6733,9 @@ function lkConnectRoom(code, isHost, name, opts){
           } else {
             publishRoster();
           }
-          enterRoomFlow(true); /* camera on, see yourself, auto-ready */
+          /* camera on and see yourself; in 1V1 ready is your own tap on
+             «أنا جاهز», never automatic */
+          enterRoomFlow(NET.format !== "duel");
           LK.connecting = false;
         });
       });
@@ -6747,7 +6763,7 @@ function lkConnectRoom(code, isHost, name, opts){
    demo alone. 1V1 is two big squares until one remains. */
 var NET = { code:"", id:"", name:"", isHost:false, players:[],
             mode:"camera", connected:false, started:false, joinTimer:null,
-            autoReady:false, camSettled:false, matchRound:0,
+            autoReady:false, readyIntent:false, camSettled:false, matchRound:0,
             transport:"", gotRoster:false, format:"br", challenge:"",
             counting:false, startAt:0, pendingStart:null, countTimer:null,
             autoSuppressed:false, readyBusy:false, camReady:false,
@@ -6884,7 +6900,7 @@ function matchmakingReason(){
     if(ready >= 2) return challengeName(NET.challenge) +
       " يبدأ فورًا بعدّ موحّد — " + challengeRule(NET.challenge) + ".";
     return "مستني صديقك يدخل بالكود؛ " + challengeName(NET.challenge) +
-      " يبدأ فور اكتمال الاثنين.";
+      " يبدأ بعد جاهزية الطرفين بعدّ متزامن.";
   }
   if(duel){
     if(ready > 2)
@@ -6893,7 +6909,7 @@ function matchmakingReason(){
       return NET.autoSuppressed
         ? "اللاعبان جاهزان، لكن المضيف أوقف البدء. اضغط «ابدأ الآن» لبدء 1V1."
         : "اللاعبان جاهزان — 1V1 يبدأ فورًا بعدّ موحّد.";
-    return "مستني لاعبًا ثانيًا يضغط «أنا جاهز»؛ الـ1V1 يبدأ فور اكتمال الاثنين.";
+    return "الـ1V1 يبدأ بعد ما الطرفين يضغطوا «أنا جاهز»، بعدّ تنازلي متزامن.";
   }
   if(NET.autoSuppressed && ready > 0)
     return "أوقف المضيف البدء التلقائي. اضغط «ابدأ الآن» أو جهّز لاعبًا جديدًا لاستئنافه.";
@@ -6952,9 +6968,15 @@ function renderRoomStatus(){
     el.textContent = "المباراة شغالة" +
       (NET.matchRound ? " · الجولة " + ar(NET.matchRound) : "");
   else if(duel){
-    if(!opp) el.textContent = "جارٍ البحث عن لاعبين حقيقيين…";
-    else if(ready >= 2) el.textContent = "لقينا خصمك!";
-    else el.textContent = "بانتظار الخصم…";
+    var meNow = myPlayer(), iReady = !!(meNow && meNow.ready);
+    if(ready >= 2) el.textContent = "الطرفان جاهزان!";
+    else if(!opp)
+      el.textContent = iReady
+        ? "إنت جاهز — جارٍ البحث عن خصم…" : "جارٍ البحث عن خصم…";
+    else if(opp.ready && !iReady)
+      el.textContent = "خصمك جاهز! اضغط «أنا جاهز»";
+    else if(iReady) el.textContent = "إنت جاهز — بانتظار خصمك";
+    else el.textContent = "اضغط «أنا جاهز» لما تجهز";
   } else if(ready === 0) el.textContent = "اضغط «أنا جاهز»";
   else if(ready === 1)
     el.textContent = "جارٍ البحث عن لاعبين حقيقيين…";
@@ -6988,11 +7010,18 @@ function renderRoster(){
   renderMatchmaking(); /* also renders the room status line */
   var me = myPlayer();
   var btnReady = $("btnReady");
-  btnReady.classList.toggle("hidden", duel); /* 1V1 readies itself */
+  /* «أنا جاهز» is clear in every room, 1V1 included: no hidden ready */
+  btnReady.classList.remove("hidden");
   btnReady.classList.toggle("ready", !!(me && me.ready));
+  var oppReady = NET.players.some(function(pl){
+    return pl.id !== NET.id && pl.ready; });
   btnReady.textContent = NET.readyBusy ? "الكاميرا…"
-    : (me && me.ready) ? "جاهز ✓" : "أنا جاهز";
-  btnReady.disabled = NET.readyBusy || NET.counting || NET.started;
+    : (me && me.ready)
+      ? (duel ? "جاهز ✓ — اضغط للإلغاء" : "جاهز ✓")
+      : (duel && oppReady) ? "أنا جاهز — خصمك جاهز!" : "أنا جاهز";
+  btnReady.setAttribute("aria-pressed", me && me.ready ? "true" : "false");
+  btnReady.disabled = !NET.connected || NET.readyBusy ||
+    NET.counting || NET.started;
   var btnStart = $("btnStartOnline");
   btnStart.classList.toggle("hidden", !NET.isHost || duel);
   btnStart.disabled = NET.counting ? false : !canStartManual();
@@ -7127,6 +7156,7 @@ function setReady(v){
   }
 }
 function resetAllReady(){
+  NET.readyIntent = false; /* setup changed: everyone taps ready again */
   NET.players.forEach(function(pl){ pl.ready = false; pl.cam = false; });
   NET.waitEndsAt = 0;
   NET.autoSuppressed = false;
@@ -7179,9 +7209,11 @@ function beginLobbyCountdown(msg){
     : NET.matchKind === "duel" ? "استعد… المواجهة تبدأ" : "استعد… تبدأ الآن";
   $("lcSub").textContent = NET.challenge
     ? challengeRule(NET.challenge) + " · أنت وصديقك"
-    : NET.matchKind === "duel" ? "أنت وخصمك"
+    : NET.matchKind === "duel" ? "الطرفان جاهزان — أنت وخصمك"
     : ar(NET.matchPlayers.length) + " لاعبين حقيقيين في الحلبة";
-  $("btnCancelStart").classList.toggle("hidden", !NET.isHost);
+  /* 1V1 starts because both readied; there is no host veto to cancel it */
+  $("btnCancelStart").classList.toggle("hidden",
+    !NET.isHost || NET.matchKind === "duel");
   $("lobbyCountdown").classList.remove("hidden");
   document.body.dataset.matchKind = NET.matchKind;
   document.body.dataset.matchTotal = String(NET.matchTotal);
@@ -7594,7 +7626,9 @@ function returnToLobby(){
   clearLobbyCountdown();
   showTab("friends");
   setReady(false); /* may hand the start to an already-ready next queue */
-  enterRoomFlow(NET.format === "duel"); /* camera back on; 1V1 searches again */
+  NET.readyIntent = false;
+  /* camera back on; in 1V1 both players tap «أنا جاهز» again */
+  enterRoomFlow(false);
 }
 function leaveRoom(silent){
   if(NET.transport === "lk" && LK.room){
@@ -7609,7 +7643,8 @@ function leaveRoom(silent){
   NET.readyBusy = false; NET.autoSuppressed = false;
   NET.waitEndsAt = 0; NET.matchPlayers = []; NET.matchPlayerIds = [];
   NET.matchKind = ""; NET.matchTotal = 0; NET.startReason = "";
-  NET.matchRunning = false; NET.autoReady = false; NET.camSettled = false;
+  NET.matchRunning = false; NET.autoReady = false; NET.readyIntent = false;
+  NET.camSettled = false;
   NET.matchRound = 0; NET.publicRoom = false;
   NET.dailyRoom = false; NET.dailyDate = "";
   NET.matchDaily = false; NET.matchOrderOffset = 0;
@@ -7838,7 +7873,14 @@ function renderSearching(){
   list.appendChild(chip);
   $("roomStatus").textContent = NET.dailyRoom
     ? "داخل غرفة تحدي اليوم — البدء ٨:٠٠ بالحاضرين"
+    : NET.format === "duel" ? "جارٍ البحث عن خصم…"
     : "جارٍ البحث عن لاعبين حقيقيين…";
+  var btnReadySearch = $("btnReady");
+  btnReadySearch.classList.remove("hidden", "ready");
+  btnReadySearch.textContent = "أنا جاهز";
+  btnReadySearch.setAttribute("aria-pressed", "false");
+  btnReadySearch.disabled = true; /* tappable once connected + camera on */
+  $("btnStartOnline").classList.add("hidden");
   if(typeof renderTeamBoard === "function") renderTeamBoard();
   document.body.dataset.lobbyPlayers = "1";
   document.body.dataset.lobbyReady = "0";
@@ -7911,6 +7953,9 @@ function startLobbyCamera(){
 function tryAutoReady(){
   if(!NET.autoReady || !NET.connected || NET.started || NET.counting ||
      !NET.camSettled) return;
+  /* 1V1: nobody readies by walking in — both players tap «أنا جاهز»,
+     then the synced countdown starts the match */
+  if(NET.format === "duel" && !NET.readyIntent) return;
   if(!NET.isHost && !NET.gotRoster) return; /* host format decides */
   var me = myPlayer();
   if(!me || me.ready) return;
@@ -7930,7 +7975,10 @@ $("btnReady").addEventListener("click", function(){
   ensureAudio(); primeVoice();
   if(!NET.connected || NET.readyBusy || NET.counting || NET.started) return;
   var me = myPlayer();
-  if(me && me.ready){ NET.autoReady = false; setReady(false); return; }
+  if(me && me.ready){
+    NET.autoReady = false; NET.readyIntent = false; setReady(false); return;
+  }
+  NET.readyIntent = true; /* this tap is the ready, camera or not yet */
   if(!camStream){
     NET.autoReady = true;
     netStatus("بجهّز الكاميرا… اللعب لازم بيها.");
