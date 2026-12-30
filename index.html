@@ -519,6 +519,7 @@
   #restOverlay .rest-bar i{display:block;height:100%;width:100%;border-radius:999px;
     background:linear-gradient(90deg,var(--steel),var(--accent))}
   #restOverlay .rest-alive{color:#454d55;font-weight:800;font-size:14.5px;margin-top:8px}
+  #restOverlay .rest-cam{color:var(--accent-deep,#8f1d24);font-weight:900;font-size:16px;margin-top:6px;min-height:24px;text-align:center;padding:0 14px}
 
   .bottom-stack{position:absolute;inset-inline:0;bottom:0;z-index:16;display:flex;flex-direction:column;
     gap:9px;padding:0 12px calc(10px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)))}
@@ -934,6 +935,7 @@
   #restOverlay .rest-bar{background:rgba(52,58,64,.14)}
   #restOverlay .rest-bar i{background:linear-gradient(90deg,var(--steel),var(--accent))}
   #restOverlay .rest-alive{color:var(--muted)}
+  #restOverlay .rest-cam{color:var(--accent-deep)}
   #restOverlay .quit{color:var(--muted)!important}
 
   /* bottom stack: compact so the squares keep the screen */
@@ -2022,7 +2024,7 @@
         فترة الراحة
       </div>
       <div class="rest-count" id="restCount">١٠</div>
-      <div class="rest-sub">ثانية وتبدأ الجولة الجاية · خذ نفسك</div>
+      <div class="rest-sub">ثانية وتبدأ الجولة الجاية · شيّك على الكاميرا وخلي جسمك كامل في الإطار</div>
       <div class="rest-card">
         <div class="next-lab">التمرين الجاي</div>
         <div class="rest-fig" id="restFigure"></div>
@@ -2032,6 +2034,7 @@
       </div>
       <div class="rest-bar"><i id="restBar"></i></div>
       <div class="rest-alive" id="restAlive"></div>
+      <div class="rest-cam" id="restCam" role="status"></div>
       <button class="quit" id="btnQuitRest" type="button" style="margin-top:6px">انسحاب</button>
     </div>
 
@@ -2096,10 +2099,12 @@ function restSeconds(){ return REST_SECONDS; }
 var COUNT_SECONDS = 5; /* big clear ٥-٤-٣-٢-١ before EVERY round, every mode:
                           group, small, 1V1, solo and demo — never a sudden start */
 function prepSeconds(round, quick){
-  /* fixed camera-prep before the countdown; longer on round 1 for the angle.
+  /* fixed camera-prep before the countdown; longer on round 1 so the
+     player hears the round + target, checks the camera framing by
+     voice, and takes position — front of the camera or side-on.
      The demo uses these exact seconds too: same stages, same timings. */
-  if(quick) return round <= 1 ? 5 : 4;
-  return round <= 1 ? 8 : 5;
+  if(quick) return round <= 1 ? 7 : 5;
+  return round <= 1 ? 9 : 6;
 }
 function challengeSeconds(def){ return HOLD[def.kind] ? def.target : def.limit; }
 /* One clock for the whole match: the host's. Guests estimate the offset
@@ -2136,7 +2141,7 @@ function ensureAudio(){
     voiceComp.ratio.value = 4; voiceComp.attack.value = 0.004;
     voiceComp.release.value = 0.18;
     voiceComp.connect(audioCtx.destination);
-    voiceGain = audioCtx.createGain(); voiceGain.gain.value = 1.18;
+    voiceGain = audioCtx.createGain(); voiceGain.gain.value = 1.32;
     voiceGain.connect(voiceComp);
   }
   if(!audioCtx.onstatechange){
@@ -2357,7 +2362,7 @@ function musicLevelTarget(){
             !endEl.classList.contains("hidden")){
     lvl = 0.8;
   }
-  if(typeof voiceName !== "undefined" && voiceName) lvl *= 0.55; /* commentary first */
+  if(typeof voiceName !== "undefined" && voiceName) lvl *= 0.38; /* voice first, drums under */
   return lvl;
 }
 function scheduleDrums(){
@@ -2387,7 +2392,7 @@ function updateMusicLevel(){
   /* instant duck: drums already scheduled in the next fraction of a
      second still drop under the commentator, not just future beats */
   if(audioCtx && drumGain){
-    var duck = (typeof voiceName !== "undefined" && voiceName) ? 0.5 : 1;
+    var duck = (typeof voiceName !== "undefined" && voiceName) ? 0.32 : 1;
     try{
       drumGain.gain.setTargetAtTime(duck, audioCtx.currentTime, 0.06);
     }catch(e){ drumGain.gain.value = duck; }
@@ -2423,157 +2428,306 @@ function updateMusicBtn(){
   document.body.dataset.sound = soundOn ? "on" : "off";
 }
 
-/* ---------------- Majestic poetic commentary (recorded MP3, no device TTS) ----------------
-   Original lines in the spirit of a match commentator dropping a verse on the
-   state of play — not copied from any real commentator. */
+/* Gulf youth commentary: short, loud, state-aware lines. No heavy
+   classical poetry, no throne talk — a young sports commentator
+   shouting the moment as it happens. */
 var VOICE_TEXT = {
-  poem_start:"مئة مقاتل في الحلبة، والعرش لا يتّسع إلا لواحد! اصبر… فالمجد يُولد من ثباتك!",
-  poem_streak:"يتساقطون كأوراق الخريف من حولك… وأنت الجبل الذي لا تهزّه الريح!",
-  poem_10:"بقي عشرة فقط! عشرة أبطال، والعرش يلوح في الأفق… لا تضعف الآن!",
-  poem_duel:"أنت وخصمك وجهًا لوجه! خطوة واحدة تفصلك عن المجد… فلا تتراجع!",
-  poem_plankbreak:"انكسر الثبات وسقط الجبل! لكن الأبطال لا يموتون… يعودون أقوى!",
-  poem_win:"تسعة وتسعون سقطوا، وبقيت أنت واقفًا! هذا عرشك يا بطل… فاجلس عليه بفخر!",
-  poem_close:"كنت على بُعد أنفاس من العرش! سقطت قريبًا من القمّة… والعودة أقرب مما تظن!",
-  rest:"نجوت من الجولة! راحة ثابتة للجميع… شاهد شكل التمرين القادم واستعد!",
-  start1:"انطلقت المباراة! مئة لاعب في الحلبة… وواحد فقط سيبقى واقفًا!",
-  start2:"أهلًا بكم في الحلبة! مئة مقاتل دخلوا… وبطل واحد فقط سيخرج!",
-  round_plank:"الجولة التالية… بلانك! اثبت كالصخرة، فمن يسقط يخرج!",
-  round_pushup:"الجولة التالية… ضغط! عدّات نظيفة وقوية، والوقت لا يرحم!",
-  round_squat:"الجولة التالية… سكوات! انزل بقوة، واصعد كالبطل!",
-  round_lunge:"الجولة التالية… لانجز! خطوة واسعة، وانزل بثبات!",
-  round_jack:"الجولة التالية… قفز جاك! اقفز وافتح ذراعيك كالنجمة!",
-  round_knees:"الجولة التالية… رفع ركب! اركض في مكانك وارفع ركبتيك عاليًا!",
-  round_sideplank:"الجولة التالية… بلانك جانبي! اثبت على جانب واحد، فمن يسقط يخرج!",
-  round_pausepushup:"الجولة التالية… ضغط بوقفة تحت! جولة متقدمة! انزل قريبًا من الأرض، اثبت ثلاث ثوانٍ، ثم اصعد بقوة!",
-  go:"انطلق!",
-  elim1:"تم إقصاء لاعب!", elim2:"سقط لاعب آخر! تم إقصاؤه من الحلبة!",
-  elim3:"خرج لاعب! الحلبة لا ترحم الضعفاء!", elim4:"إقصاء جديد! من التالي؟",
-  elim5:"وداعًا أيها المقاتل! تم إقصاء لاعب آخر!", elim6:"سقط كالحجر! لاعب آخر خارج المباراة!",
-  alive50:"خمسون لاعبًا خارج الحلبة! نصف الميدان سقط، وأنت ما زلت واقفًا!",
-  alive25:"لم يتبقَّ سوى خمسة وعشرين! الضغط يشتد، والمجد يقترب!",
-  alive10:"عشرة فقط! عشرة أحياء بينك وبين العرش!",
-  alive5:"خمسة! خمسة أبطال فقط! لا تضعف الآن!",
-  alive2:"أنت وخصم واحد! المواجهة الأخيرة قد بدأت!",
-  last10:"آخر عشر ثوانٍ! امسك نفسك حتى النهاية!",
-  half:"نصف العدّات انتهى! أكمل بنفس القوة!",
-  done1:"نجوت من الجولة! خذ نفسك… فالقادم أصعب!",
-  done2:"جولة أخرى في جيبك! لكن الحلبة لم تنتهِ بعد!",
-  win:"انتهت المباراة! آخر واحد واقف! تسعة وتسعون سقطوا، وبقي بطل واحد… أنت!",
-  lose_plank:"سقطت في البلانك! تم إقصاؤك من الحلبة… لكن الأبطال يعودون دائمًا!",
-  lose_sideplank:"سقطت في البلانك الجانبي! تم إقصاؤك من الحلبة… لكن الأبطال يعودون دائمًا!",
-  lose_time:"انتهى الوقت! تم إقصاؤك من المباراة… عد أقوى في المرة القادمة!",
-  lose_quit:"انسحبت من الحلبة! النسر يرى فيك أكثر من ذلك… عد وكمّل للنهاية!",
-  warn:"انتبه! وضعك ينكسر! ارجع إلى وضعك الصحيح!",
-  surprise_double:"جولة مفاجئة! نقاط مضاعفة! كل ما تكسبه الآن يُحسب مرتين!",
-  surprise_sudden:"جولة مفاجئة! موت مفاجئ! الهدف أكبر والوقت أقصر!",
-  daily:"تحدي اليوم! نفس الحلبة لكل الأبطال اليوم… أرنا مركزك!",
+  poem_start:"يلا يا وحوش! مية لاعب دخلوا، وبس واحد بيبقى واقف! شد حيلك!",
+  poem_streak:"شوفهم يطيحون واحد ورا الثاني! وانت ثابت، كفو عليك!",
+  poem_10:"باقي عشرة بس! الحين الجد بدأ، لا توقف يا وحش!",
+  poem_duel:"انت وخصمك وجه لوجه! خطوة وحدة وتخلصها، يلا!",
+  poem_plankbreak:"طاح الثبات هالمرة! عادي يا وحش، ارجع أقوى!",
+  poem_win:"خلاص! تسعة وتسعين طاحوا، وانت آخر واحد واقف! كفووو!",
+  poem_close:"ياااه، كنت قريب مرة! باقي شوي وكنت بتخلصها!",
+  rest:"كفو، نجوت من الجولة! خذ نفسك، الجاية أقوى!",
+  start1:"يلا بدينا! مية لاعب، وواحد بس بيبقى! ورّينا شغلك!",
+  start2:"حياكم في الحلبة! الكل داخل بقوة، مين بيصمد للآخر؟",
+  round_plank:"الجاية بلانك! اثبت ولا تطيح، يلا يا وحش!",
+  round_pushup:"الجاية ضغط! عدّات نظيفة وقوية، دوس!",
+  round_squat:"الجاية سكوات! انزل بقوة واطلع بسرعة!",
+  round_lunge:"الجاية لانجز! خطوة واسعة وانزل ثابت!",
+  round_jack:"الجاية قفز جاك! اقفز وافتح يدينك، يلا طير!",
+  round_knees:"الجاية رفع ركب! اركض مكانك وارفع ركبك فوق!",
+  round_sideplank:"الجاية بلانك جانبي! اثبت على جنب واحد ولا تطيح!",
+  round_pausepushup:"الجاية ضغط بوقفة تحت! انزل، اثبت ثلاث ثواني، وبعدين اطلع بقوة!",
+  go:"يلا، ابدأ!",
+  elim1:"طاح واحد! برا الحلبة!",
+  elim2:"واحد ثاني طاح! مين الجاي؟",
+  elim3:"خلاص، طلع من اللعبة! كمّل انت!",
+  elim4:"إقصاء جديد! الحلبة تولّع!",
+  elim5:"مع السلامة يا وحش! واحد أقل!",
+  elim6:"طاح بقوة! برا، برا!",
+  alive50:"خمسين طلعوا! نص اللاعبين راحوا، وانت للحين واقف!",
+  alive25:"باقي خمسة وعشرين بس! قربت، شد حيلك!",
+  alive10:"عشرة بس! عشرة وبينك وبين الفوز شوي!",
+  alive5:"خمسة! باقي خمسة بس، لا تهدي الحين!",
+  alive2:"انت وخصمك بس! خلاص، هذي الأخيرة!",
+  last10:"آخر عشر ثواني! عطها كل اللي عندك!",
+  half:"نص العدّات خلصت! كفو، كمّل بنفس القوة!",
+  done1:"كفو عليك! خلصت الجولة، خذ نفسك!",
+  done2:"جولة ثانية بجيبك! يلا اللي بعدها!",
+  win:"خلاص انتهت! انت آخر واحد واقف! كفو يا بطل!",
+  lose_plank:"طاح البلانك وطلعت! عادي، ارجع وخذها المرة الجاية!",
+  lose_sideplank:"طاح البلانك الجانبي وطلعت! ارجع أقوى يا وحش!",
+  lose_time:"خلص الوقت وطلعت! قريب كنت، المرة الجاية تخلصها!",
+  lose_quit:"طلعت من الحلبة! يلا ارجع وكمّل للآخر!",
+  warn:"انتبه! وضعك بدأ يخرب، عدّله بسرعة!",
+  surprise_double:"مفاجأة! نقاط مضاعفة! كل عدّة الحين بثنتين، دوس!",
+  surprise_sudden:"مفاجأة! موت مفاجئ! هدف أكبر ووقت أقل، يلا بسرعة!",
+  daily:"تحدي اليوم بدأ! ورّينا مركزك يا وحش!",
   rank_is:"مركزك النهائي",
-  elim7:"سقط مقاتل آخر! الحلبة تضيق على الباقين!",
-  elim8:"إقصاء جديد! من يصمد حتى النهاية؟",
-  elim9:"خرج من المنافسة! وبقي الأقوياء فقط!",
-  elim10:"ودّع الحلبة! الثبات وحده يبقيك حيًا!",
-  elim11:"لاعب آخر ينهار! والضغط يزداد على الجميع!",
-  elim12:"انتهت رحلته هنا! أما أنت فما زلت واقفًا!",
-  alive75:"خمسة وسبعون باقيًا! ربع الميدان سقط، والمعركة تشتعل!",
-  alive50b:"نصف الطريق انقضى ونصف المقاتلين رحلوا! اثبت، فالقادم أشد!",
-  alive30:"ثلاثون فقط! كل جولة الآن تقرّبك من العرش!",
-  alive25b:"خمسة وعشرون بطلًا! العيون كلها عليك الآن!",
-  alive20:"عشرون باقيًا! لم يعد في الحلبة مكان للضعفاء!",
-  alive15:"خمسة عشر فقط! أنفاسك الآن تساوي ذهبًا!",
-  alive10b:"عشرة أبطال! خطوات قليلة تفصلك عن المجد!",
-  alive8:"ثمانية فقط! الحلبة صارت ساحة للعمالقة!",
-  alive5b:"خمسة أبطال! كل ثانية الآن معركة كاملة!",
-  alive3:"ثلاثة فقط! العرش ينادي، فلا تسقط الآن!",
-  alive2b:"بقيت أنت وخصمك! واحد منكما سيجلس على العرش!",
-  poem_streak2:"يتساقطون من حولك كأحجار الدومينو! وأنت ثابت كالجبل!",
-  poem_streak3:"موجة سقوط عارمة! من ينجو من هذه العاصفة؟",
-  half2:"تجاوزت النصف! أكمل بنفس النار!",
-  half3:"نصف المهمة انتهى! النصف الآخر يصنع الأبطال!",
-  last10b:"عشر ثوانٍ أخيرة! كل ما عندك الآن!",
-  last5:"خمس ثوانٍ! امسك نفسك حتى النهاية!",
-  warn2:"انتبه لوضعك! صحّح جسمك قبل فوات الأوان!",
-  warn3:"وضعك يهتز! ارجع للشكل الصحيح فورًا!",
-  done3:"جولة أخرى تنجو منها! خذ نفسك واستعد للقادم!",
-  rest2:"راحة قصيرة للأبطال! الجولة القادمة تقترب، فاستعد!",
-  rest3:"التقط أنفاسك! الحلبة لا تنام، والقادم أصعب!",
-  start3:"بدأت المباراة! اثبت، قاتل، وكن آخر من يقف!",
-  duel2:"مواجهة مباشرة! أنت وخصمك، ولا مكان للتراجع!",
-  ahead1:"إيقاعك ناري! أنت في المقدمة، فلا تهدأ!",
-  ahead2:"تتقدّم على الجميع! حافظ على هذه السرعة يا بطل!",
-  ahead3:"عدّاتك تسبق الوقت! العرش يقترب منك!",
-  behind1:"الوقت يسبقك! زِد سرعتك قبل أن يفوت الأوان!",
-  behind2:"تأخرت قليلًا! عدّات سريعة تعيدك للمنافسة!",
-  behind3:"لا تستسلم! كل عدّة الآن تقرّبك من النجاة!",
-  almost1:"بقي القليل! عدّتان وتكسر الجولة!",
-  almost2:"على بُعد خطوة من إنهاء الجولة! أكمل!",
-  almost3:"النهاية قريبة! دفعة أخيرة يا بطل!",
-  steady1:"ثباتك مذهل! جسمك صخرة لا تتزحزح!",
-  steady2:"امسك وضعك! كل ثانية تقصي منافسًا آخر!",
-  steady3:"لا تهتز! الثبات الآن هو سلاحك الوحيد!",
-  generic1:"الحلبة تضيق، والقلوب تخفق! من يصمد؟",
-  generic2:"العرق يتصبب والعيون على العرش! أكمل يا بطل!",
-  generic3:"كل نفس الآن انتصار! واصل القتال!",
-  win2:"أنت البطل الأخير! الحلبة كلها تنحني لثباتك!",
-  lose_plank2:"انكسر الثبات في لحظة قاسية! عد أقوى، فالعرش ينتظرك!",
-  lose_time2:"سبقك الوقت هذه المرة! لكن البطل الحقيقي يعود!",
-  lose_quit2:"تركت الحلبة مبكرًا! النسر يعرف أنك قادر على أكثر!",
-  poem_close2:"كنت قريبًا جدًا من القمة! خطوة واحدة كانت تفصلك!",
-  round_plank2:"بلانك من جديد! اثبت كالصخرة حتى آخر ثانية!",
-  round_pushup2:"ضغط! انزل بقوة واصعد كالبطل!",
-  round_squat2:"سكوات! انزل عميقًا واقفز بثبات!",
-  round_lunge2:"لانجز! خطوة واسعة وثبات لا يهتز!",
-  round_jack2:"قفز جاك! حلّق كالنسر في كل قفزة!",
-  round_knees2:"رفع ركب! اركض في مكانك كالعاصفة!",
-  round_sideplank2:"بلانك جانبي! جانب واحد يحمل مجدك كله!",
-  round_pausepushup2:"ضغط بوقفة تحت! انزل… اثبت تحت… ثم اصعد كالبطل! لا عدّة بلا ثبات!",
-  surprise_double2:"مفاجأة! نقاط مضاعفة، فاغتنم كل عدّة!",
-  surprise_sudden2:"موت مفاجئ! هدف أكبر ووقت أقصر، فقاتل!",
-  go2:"ابدأ الآن!",
-  hype1:"يا سلام على الثبات! الحلبة تنظر إليك والعرش يقترب… واصل يا بطل، فالمجد يُنتزع ولا يُهدى!",
-  hype2:"الله الله! ما هذا الإصرار؟ عضلاتك تتكلم، وقلبك يقاتل، والحلبة تشتعل من حولك!",
-  hype3:"انظروا إلى هذا البطل! لا يتراجع، لا ينهار، كأنه وُلد لهذه اللحظة بالذات!",
-  hype4:"العرق يسيل والمجد يقترب! كل ثانية تصمدها اليوم تُكتب في سجل الأبطال!",
-  hype5:"يا لها من معركة! الأجساد تتعب، لكن الإرادة هنا لا تعرف التعب أبدًا!",
-  hype6:"اثبت… اثبت… فمن يصبر على النار يخرج منها ذهبًا خالصًا يا بطل!",
-  hype7:"الحلبة تضيق والقلوب تخفق! من يملك النفس الأطول يملك العرش كله!",
-  hype8:"هذا ليس تمرينًا… هذه ملحمة! وأنت بطلها الأول بلا منازع!",
-  hype9:"كل من حولك يترنح، وأنت واقف كالطود العظيم! واصل، فالقمة تناديك!",
-  hype10:"نارٌ في العضلات ونورٌ في العينين! هكذا يُصنع الأبطال يا سادة!",
-  steady4:"ثباتك يخيف الخصوم! جسمك صخرة، ونفسك هادئ كهدوء ما قبل العاصفة!",
-  steady5:"لا تهتز! كل ثانية ثبات تقصي منافسًا وتقرّبك من العرش خطوة!",
-  steady6:"يا سلام على التوازن! كأن الأرض نفسها تمسكك من قدميك احترامًا!",
-  steady7:"امسك وضعك يا جبل! الريح تعصف من حولك وأنت لا تتحرك!",
-  ahead4:"أنت تسبق الجميع! إيقاعك نار، ومن خلفك يلهثون للحاق بك!",
-  ahead5:"المقدمة مكانك الطبيعي! حافظ على هذه السرعة واجعلهم يرون ظهرك فقط!",
-  ahead6:"عدّاتك تطير كالسهام! الوقت نفسه يعجز عن مجاراتك يا بطل!",
-  behind4:"الوقت يركض وأنت تلاحقه! دفعة واحدة قوية تعيدك إلى قلب المنافسة!",
-  behind5:"لا تنظر خلفك! عدّات سريعة الآن، فالنجاة ما زالت بين يديك!",
-  behind6:"تأخرت قليلًا؟ الأبطال لا يستسلمون! اشتعل من جديد واخطف مكانك!",
-  almost4:"خطوات قليلة وتكسر الجولة! انفجر الآن بكل ما تبقى عندك!",
-  almost5:"النهاية تلوح أمامك! عدّة… عدّتان… والمجد يفتح بابه لك!",
-  almost6:"بقي القليل يا بطل! لا تترك الجولة تهرب من بين يديك!",
-  elim13:"سقط مقاتل آخر! الحلبة لا ترحم، والبقاء للأقوى فقط!",
-  elim14:"وداعًا يا صديقي! رحلة انتهت هنا، وطريقك أنت ما زال مفتوحًا!",
-  elim15:"إقصاء جديد يهز الحلبة! من التالي؟ من يجرؤ على الصمود؟",
-  elim16:"انهار تحت الضغط! هكذا تسقط الجبال حين يشتد عليها الحمل!",
-  elim17:"خرج من الباب الصغير! أما أنت فباب العرش ينتظرك كبيرًا!",
-  elim18:"سقط كأوراق الخريف! وبقيت أنت شجرةً لا تنحني للريح!",
-  prep1:"استعد يا بطل! الجولة القادمة لا ترحم، فخذ نفسًا عميقًا وركّز!",
-  prep2:"ركّز في وضعك! الكاميرا تراك، والحلبة تراك، والمجد يراك!",
-  prep3:"لحظات ويبدأ القتال من جديد! شد عضلاتك واصنع لحظتك!",
-  prep4:"هيّئ جسمك وعقلك! من يدخل الجولة مركزًا يخرج منها منتصرًا!",
-  rest4:"خذ نفسك يا بطل! حتى الأسود تستريح قبل الانقضاض الأخير!",
-  rest5:"راحة قصيرة وقلب كبير! الجولة القادمة تقترب، فكن جاهزًا لها!",
-  rest6:"اشرب من هواء النصر! ما زال في الطريق معارك تصنع اسمك!",
-  done4:"أنهيت الجولة بجدارة! الآن شاهد الخصوم يتساقطون وأنت مرتاح!",
-  done5:"خلصت قبل الجميع! هكذا يفعل الكبار… ينهون وينتظرون بثقة!",
-  done6:"جولة في الجيب يا بطل! خذ نفسك، فالحلبة لم تقل كلمتها الأخيرة!",
-  streak4:"موجة سقوط عارمة! الحلبة تبتلع الضعفاء واحدًا بعد واحد!",
-  streak5:"يا إلهي ما هذا المشهد! يتساقطون كالنيازك وأنت نجم ثابت!",
-  start4:"أهلًا بكم في ليلة الأبطال! مئة مقاتل، عرش واحد، وحلم واحد كبير!",
-  start5:"انطلقت الملحمة! من يصمد حتى النهاية يكتب اسمه بحروف من ذهب!",
-  alive10c:"آخر عشرة أبطال! الآن ترون بعضكم بعضًا… فليبدأ القتال الحقيقي!",
-  duel3:"وجهًا لوجه والعين في العين! خطأ واحد يكلّفك كل شيء يا بطل!"
+  elim7:"واحد ثاني ودّع! وانت للحين ثابت!",
+  elim8:"طاح! الحلبة تصغر، واللعب يحمى!",
+  elim9:"طلع من المنافسة! باقي الأقوياء بس!",
+  elim10:"ودّع الحلبة! كمّل انت ولا توقف!",
+  elim11:"انهار واحد ثاني! الضغط يزيد على الكل!",
+  elim12:"خلصت رحلته هنا! وانت ماشي صح!",
+  alive75:"باقي خمسة وسبعين! ربع اللاعبين طاحوا، يلا!",
+  alive50b:"نصهم راحوا! اثبت، اللي جاي أصعب!",
+  alive30:"ثلاثين بس! كل جولة تقرّبك من الفوز!",
+  alive25b:"خمسة وعشرين وحش! العيون كلها عليك الحين!",
+  alive20:"باقي عشرين! ما عاد فيه مكان للغلط!",
+  alive15:"خمسة عشر بس! كل ثانية الحين تفرق!",
+  alive10b:"عشرة وحوش! خطوات بسيطة وتفوز!",
+  alive8:"ثمانية بس! الحين اللعب صار جد!",
+  alive5b:"خمسة وحوش! كل ثانية معركة لحالها!",
+  alive3:"ثلاثة بس! الفوز قريب مرة، لا تطيح!",
+  alive2b:"بقيت انت وخصمك! واحد منكم بياخذها!",
+  poem_streak2:"يطيحون ورا بعض! وانت ثابت ما تهتز!",
+  poem_streak3:"موجة طيحات! مين بيصمد قدام هالعاصفة؟",
+  half2:"عدّيت النص! كمّل بنفس النار!",
+  half3:"نص الشغل خلص! النص الثاني هو اللي يحسم!",
+  last10b:"عشر ثواني أخيرة! دوس على الآخر!",
+  last5:"خمس ثواني! اثبت للنهاية!",
+  warn2:"ركّز على وضعك! عدّله قبل لا يفوت الوقت!",
+  warn3:"وضعك يهتز! ارجع للشكل الصح بسرعة!",
+  done3:"نجوت من جولة ثانية! خذ نفسك واستعد!",
+  rest2:"راحة سريعة يا وحش! الجاية قربت!",
+  rest3:"التقط نفسك! اللي جاي أقوى!",
+  start3:"بدينا يا وحوش! اثبت، قاتل، وخلّك آخر واحد!",
+  duel2:"مواجهة مباشرة! انت وخصمك، ما فيه تراجع!",
+  ahead1:"إيقاعك ناري! انت قدام، لا تهدي!",
+  ahead2:"متقدم على الكل! خلّك على هالسرعة!",
+  ahead3:"عدّاتك أسرع من الوقت! كفو عليك!",
+  behind1:"الوقت يسبقك! زيد سرعتك الحين!",
+  behind2:"تأخرت شوي! عدّات سريعة وترجع قدام!",
+  behind3:"لا توقف! كل عدّة تقرّبك من النجاة!",
+  almost1:"باقي شوي! عدّتين وتخلص الجولة!",
+  almost2:"قربت مرة! دفعة أخيرة يا وحش!",
+  almost3:"النهاية قدامك! خلصها الحين!",
+  steady1:"ثباتك يخوّف! ما تتحرك أبدًا، كفو!",
+  steady2:"اثبت مكانك! كل ثانية تطيّح واحد غيرك!",
+  steady3:"لا تهتز! ثباتك هو سلاحك الحين!",
+  generic1:"الحلبة تصغر والقلوب تدق! مين بيصمد؟",
+  generic2:"العرق ينزل والحماس يولّع! كمّل يا وحش!",
+  generic3:"كل نفس الحين انتصار! واصل ولا توقف!",
+  win2:"انت آخر وحش واقف! كفووو عليك!",
+  lose_plank2:"انكسر الثبات بلحظة صعبة! ارجع أقوى!",
+  lose_time2:"الوقت سبقك هالمرة! بس انت قدها، ارجع!",
+  lose_quit2:"طلعت بدري! نعرف إنك تقدر على أكثر!",
+  poem_close2:"كنت قريب مرة من الفوز! خطوة وحدة بس!",
+  round_plank2:"بلانك مرة ثانية! اثبت لآخر ثانية!",
+  round_pushup2:"ضغط! انزل بقوة واطلع كالوحش!",
+  round_squat2:"سكوات! انزل عميق واطلع بسرعة!",
+  round_lunge2:"لانجز! خطوة واسعة وثبات قوي!",
+  round_jack2:"قفز جاك! طير مع كل قفزة!",
+  round_knees2:"رفع ركب! اركض مكانك بسرعة!",
+  round_sideplank2:"بلانك جانبي! جنب واحد شايل كل شي!",
+  round_pausepushup2:"ضغط بوقفة تحت! انزل، اثبت، وبعدين اطلع! ما فيه عدّة بدون ثبات!",
+  surprise_double2:"مفاجأة! نقاط مضاعفة، اغتنم كل عدّة!",
+  surprise_sudden2:"موت مفاجئ! هدف أكبر ووقت أقل، دوس!",
+  go2:"يلا ابدأ الحين!",
+  hype1:"يا سلام على الثبات! شوف القوة، شوف التركيز! كمّل يا وحش!",
+  hype2:"الله الله! وش هالإصرار؟ عضلاتك تتكلم والحلبة تولّع!",
+  hype3:"شوفوا هالوحش! ما يتراجع ولا ينهار، كفو عليه!",
+  hype4:"العرق ينزل والفوز يقرب! كل ثانية تصمدها تفرق!",
+  hype5:"وش هالمعركة! الجسم يتعب بس الإرادة ما تتعب!",
+  hype6:"اثبت، اثبت! اللي يصبر على النار يطلع ذهب!",
+  hype7:"الحلبة تصغر والقلوب تدق! مين نفسه أطول؟",
+  hype8:"هذا مو تمرين عادي، هذي معركة! وانت نجمها!",
+  hype9:"الكل حولك يترنح وانت واقف ثابت! كمّل!",
+  hype10:"نار بالعضلات وحماس بالعيون! هكذا يلعبون الوحوش!",
+  steady4:"ثباتك يخوّف الخصوم! جسمك ثابت ونفسك هادي!",
+  steady5:"لا تهتز! كل ثانية ثبات تقرّبك من الفوز!",
+  steady6:"يا سلام على التوازن! ثابت مكانك ما تتحرك!",
+  steady7:"اثبت يا وحش! الكل يهتز حولك وانت لا!",
+  ahead4:"انت سابق الكل! إيقاعك نار والباقين يلهثون!",
+  ahead5:"المقدمة مكانك! خلّهم يشوفون ظهرك بس!",
+  ahead6:"عدّاتك تطير! الوقت نفسه ما يلحقك!",
+  behind4:"الوقت يركض وانت تلحقه! دفعة قوية وترجع!",
+  behind5:"لا تطالع وراك! عدّات سريعة الحين، النجاة بيدك!",
+  behind6:"تأخرت شوي؟ عادي! اشتعل من جديد وخذ مكانك!",
+  almost4:"باقي خطوات وتكسر الجولة! انفجر الحين!",
+  almost5:"النهاية تلوح قدامك! عدّة، عدّتين، وتخلص!",
+  almost6:"باقي شوي يا وحش! لا تخلّي الجولة تفلت منك!",
+  elim13:"طاح وحش ثاني! البقاء للأقوى بس!",
+  elim14:"مع السلامة يا صديقي! طريقك انت للحين مفتوح!",
+  elim15:"إقصاء يهز الحلبة! مين الجاي؟ مين بيصمد؟",
+  elim16:"انهار تحت الضغط! كذا يطيحون لما يشتد اللعب!",
+  elim17:"طلع من الباب الصغير! وانت باب الفوز قدامك!",
+  elim18:"طاح مثل الورق! وانت ثابت ما تنحني!",
+  prep1:"استعد يا وحش! الجاية ما ترحم، خذ نفس وركّز!",
+  prep2:"ركّز على وضعك! الكاميرا تشوفك، ورّينا شغلك!",
+  prep3:"لحظات ويبدأ اللعب من جديد! شد عضلاتك!",
+  prep4:"جهّز جسمك وعقلك! اللي يدخل مركّز يطلع فايز!",
+  rest4:"خذ نفسك! حتى الوحوش ترتاح قبل الهجمة الأخيرة!",
+  rest5:"راحة قصيرة وقلب كبير! الجاية قربت، جهّز نفسك!",
+  rest6:"اشرب هوا الفوز! باقي معارك تصنع اسمك!",
+  done4:"خلصت الجولة بجدارة! الحين شوفهم يطيحون وانت مرتاح!",
+  done5:"خلصت قبل الكل! كذا يسوون الكبار!",
+  done6:"جولة بالجيب يا وحش! خذ نفسك، باقي شغل!",
+  streak4:"موجة طيحات عارمة! واحد ورا الثاني يطلع!",
+  streak5:"يا إلهي وش هالمشهد! يطيحون وانت ثابت!",
+  start4:"حياكم في ليلة الوحوش! مية لاعب وحلم واحد!",
+  start5:"انطلقت المعركة! اللي يصمد للآخر يكتب اسمه!",
+  alive10c:"آخر عشرة وحوش! الحين تشوفون بعض، بدأ الجد!",
+  duel3:"وجه لوجه والعين بالعين! غلطة وحدة تكلفك كل شي!"
+};
+/* Audio-first information clips: everything the player must know
+   without looking at the phone — round, exercise, target, countdown,
+   reps, time left, eliminations, rest, camera framing, result.
+   Numbers are composed from fragments, so any target / count / score
+   can be spoken exactly. */
+var INFO_TEXT = {
+  info_ex_plank:"بلانك",
+  info_ex_pushup:"ضغط",
+  info_ex_squat:"سكوات",
+  info_ex_lunge:"لانجز",
+  info_ex_jack:"قفز جاك",
+  info_ex_knees:"رفع ركب",
+  info_ex_sideplank:"بلانك جانبي",
+  info_ex_pausepushup:"ضغط بوقفة تحت",
+  info_round:"الجولة",
+  info_next_round:"الجولة القادمة",
+  info_target:"الهدف",
+  info_reps:"عدّات",
+  info_hold_seconds:"ثانية ثبات",
+  info_in:"في",
+  info_seconds:"ثانية",
+  info_prep:"وقت الاستعداد",
+  info_get_position:"خذ وضعك الآن",
+  info_front_or_side:"يمكنك أن تكون أمام الكاميرا أو من الجانب، المهم أن يظهر جسمك كاملًا",
+  info_front_or_side_short:"أمام الكاميرا أو من الجانب، كلاهما صحيح",
+  info_start:"ابدأ!",
+  info_rest:"راحة",
+  info_rest_check:"الراحة عشر ثوانٍ، افحص الكاميرا الآن وجهّز جسمك كاملًا في الإطار",
+  info_remaining_reps:"تبقّى لك",
+  info_remaining_time:"تبقّى من الوقت",
+  info_half_target:"نصف الهدف",
+  info_half_time:"تبقّى نصف الوقت",
+  info_done_round:"أنهيت الجولة!",
+  info_wait_rest:"انتظر فترة الراحة",
+  info_rest_after:"الراحة بعد",
+  info_remaining_arena:"تبقّى في الحلبة",
+  info_out_remaining:"خرج لاعب، تبقّى في الحلبة",
+  info_out:"خرج",
+  info_opponent_done:"خصمك أنهى الجولة",
+  info_opponent_out:"خصمك خرج",
+  info_you_ahead:"أنت متقدّم",
+  info_you_behind:"أنت متأخّر",
+  info_tied:"تعادل الآن",
+  info_opp_reps:"عدّات خصمك",
+  info_your_reps:"عدّاتك",
+  info_diff:"الفرق",
+  info_for_you:"لصالحك",
+  info_against_you:"ضدّك",
+  info_cam_not_seen:"لا أراك في الكاميرا، ادخل أمامها",
+  info_cam_back:"ارجع إلى الخلف قليلًا حتى يظهر جسمك كاملًا",
+  info_cam_closer:"اقترب من الكاميرا قليلًا",
+  info_cam_center:"تحرّك إلى وسط الكاميرا",
+  info_cam_left:"تحرّك إلى يسارك قليلًا",
+  info_cam_right:"تحرّك إلى يمينك قليلًا",
+  info_cam_tilt_down:"وجّه الكاميرا إلى الأسفل قليلًا",
+  info_cam_tilt_up:"وجّه الكاميرا إلى الأعلى قليلًا",
+  info_cam_ready:"جسمك كامل ظاهر، الكاميرا جاهزة",
+  info_cam_position_good:"وضعك صحيح، والكاميرا تراك جيدًا",
+  info_cam_position_bad:"خذ وضع التمرين، الكاميرا لا ترى وضعك صحيحًا بعد",
+  info_cam_lost:"الكاميرا فقدتك! ارجع أمامها بسرعة",
+  info_cam_back_seen:"رجعت إلى الكاميرا، أكمل",
+  info_opp_ready:"خصمك جاهز، اضغط أنا جاهز عندما تجهز",
+  info_both_ready:"الطرفان جاهزان، المباراة تبدأ الآن",
+  info_you_ready_wait:"أنت جاهز، بانتظار خصمك",
+  info_ready_count:"الجاهزون",
+  info_player_joined:"دخل لاعب",
+  info_player_left:"خرج لاعب من الغرفة",
+  info_starts_in:"المباراة تبدأ خلال",
+  info_result:"النتيجة",
+  info_rank:"مركزك النهائي",
+  info_of:"من",
+  info_points:"نقطة",
+  info_earned:"كسبت",
+  info_completed:"أكملت",
+  info_rounds:"جولات",
+  info_total_reps:"مجموع عدّاتك",
+  info_plank_total:"مجموع ثباتك",
+  info_your_time:"وقتك",
+  info_opp_time:"وقت خصمك",
+  info_draw:"تعادل",
+  info_solo_complete:"أكملت كل جولاتك",
+  info_free_solo:"جولات فردية، بلا خصوم وبلا خسارة",
+  info_players_count:"عدد اللاعبين",
+  info_challenge_plank:"تحدي بلانك، ساعة إيقاف، الأطول ثباتًا يكسب",
+  info_challenge_rope:"تحدي شد الحبل، الغلبة عند فرق عشر عدّات",
+  info_elapsed:"مرّ من الوقت",
+  info_one_minute:"دقيقة واحدة",
+  info_minutes:"دقائق",
+  info_hold_down:"اثبت تحت",
+  info_rise:"اطلع!",
+  info_early_rise:"طلعت بدري، العدّة لم تُحسب، انزل واثبت تحت ثلاث ثوانٍ كاملة",
+  info_double_points:"نقاط مضاعفة",
+  info_sudden:"موت مفاجئ، هدف أكبر ووقت أقصر",
+  info_arena_double:"أرينا هاردكور، نقاط مضاعفة",
+  info_demo_no_points:"محاكاة تجريبية، النقاط لا تُحسب",
+  info_time_up:"انتهى الوقت",
+  info_you_win:"فزت!",
+  info_you_lose:"خرجت من الحلبة",
+  info_num_0:"صفر",
+  info_num_1:"واحد",
+  info_num_2:"اثنين",
+  info_num_3:"ثلاثة",
+  info_num_4:"أربعة",
+  info_num_5:"خمسة",
+  info_num_6:"ستة",
+  info_num_7:"سبعة",
+  info_num_8:"ثمانية",
+  info_num_9:"تسعة",
+  info_num_10:"عشرة",
+  info_num_11:"أحد عشر",
+  info_num_12:"اثنا عشر",
+  info_num_13:"ثلاثة عشر",
+  info_num_14:"أربعة عشر",
+  info_num_15:"خمسة عشر",
+  info_num_16:"ستة عشر",
+  info_num_17:"سبعة عشر",
+  info_num_18:"ثمانية عشر",
+  info_num_19:"تسعة عشر",
+  info_num_20:"عشرون",
+  info_num_30:"ثلاثون",
+  info_num_40:"أربعون",
+  info_num_50:"خمسون",
+  info_num_60:"ستون",
+  info_num_70:"سبعون",
+  info_num_80:"ثمانون",
+  info_num_90:"تسعون",
+  info_num_100:"مئة",
+  info_num_200:"مئتان",
+  info_num_300:"ثلاثمئة",
+  info_num_400:"أربعمئة",
+  info_num_500:"خمسمئة",
+  info_num_600:"ستمئة",
+  info_num_700:"سبعمئة",
+  info_num_800:"ثمانمئة",
+  info_num_900:"تسعمئة",
+  info_num_1000:"ألف",
+  info_num_2000:"ألفان",
+  info_thousand:"ألف",
+  info_two_minutes:"دقيقتين كاملتين",
+  info_time_limit:"الوقت",
+  info_thousands:"آلاف",
+  info_cam_check:"شيّك على الكاميرا، جسمك كامل في الإطار",
+  info_you_out:"طلعت، بانتظار النتيجة",
+  info_wait_result:"بانتظار النتيجة",
+  num_and:"و"
 };
 /* Commentary pools: several lines per match state, chosen so the same
    sentence never repeats back to back. */
@@ -2597,7 +2751,7 @@ var VOICE_POOLS = {
   almost:["almost1","almost2","almost3","almost4","almost5","almost6"],
   steady:["steady1","steady2","steady3","steady4","steady5","steady6","steady7"],
   generic:["generic1","generic2","generic3","hype2","hype3","hype4",
-           "hype6","hype8","hype10"],
+           "hype6","hype8","hype10","start3","start5"],
   hype:["hype1","hype2","hype3","hype4","hype5",
         "hype6","hype7","hype8","hype9","hype10"],
   prep:["prep1","prep2","prep3","prep4"],
@@ -2645,7 +2799,7 @@ var voiceEl = null, voiceQueue = [], voicePrio = 0, voiceName = "";
 var voiceSrc = null, voiceToken = 0, voiceStartedAt = 0;
 var lastElimVoiceAt = 0, elimSinceVoice = 0, lastElimClip = "";
 var voiceBuffers = {}, voiceBufferOrder = [], voicePreloaded = false;
-var VOICE_CACHE_MAX = 24; /* decoded clips are heavy: keep an LRU, not all 179 */
+var VOICE_CACHE_MAX = 72; /* short info fragments + commentary: LRU, warmed ahead */
 function voiceDataset(){
   document.body.dataset.voiceQueue = String(voiceQueue.length);
   document.body.dataset.voiceBuffers = String(voiceBufferOrder.length);
@@ -2705,10 +2859,15 @@ function primeVoice(){
   ensureAudio();
   if(!voicePreloaded){
     voicePreloaded = true;
-    ["go","go2","start3","start5","poem_start","poem_duel",
-     "round_plank","round_pushup","round_squat","round_lunge","round_jack",
-     "round_knees","round_sideplank","round_pausepushup","prep1","prep2",
-     "hype1","steady1","elim1","rest2","last10","last5"]
+    ["info_start","info_prep","info_rest","info_round","info_next_round",
+     "info_target","info_reps","info_seconds","info_time_limit",
+     "info_ex_plank","info_ex_pushup","info_ex_squat","info_ex_lunge",
+     "info_ex_jack","info_ex_knees","info_ex_sideplank","info_ex_pausepushup",
+     "info_num_1","info_num_2","info_num_3","info_num_4","info_num_5",
+     "info_num_6","info_num_7","info_num_8","info_num_9","info_num_10",
+     "info_cam_ready","info_cam_not_seen","info_cam_back","info_cam_check",
+     "info_front_or_side_short","info_done_round","info_remaining_time",
+     "info_remaining_reps","hype1","steady1","elim1","start3"]
     .forEach(function(n){ decodeVoice(n).catch(function(){}); });
   }
   voiceDataset();
@@ -2768,33 +2927,37 @@ function startVoiceFallback(name, prio, token){
   });
   voiceDataset();
 }
-/* priorities: state/hype 1 · elim 2 · half/last10/rest/prep 3 ·
-   start/round/go/milestone 4 · warn 5 · end 6. The commentator is the
-   top layer: drums duck under him, effects sit below him. */
-function playVoice(name, prio){
+/* Voice priorities — information the player cannot see always wins:
+   hype 1 · elim verse 2 · done/rest verse 3 · rep count + exact
+   eliminations 4 · time left / camera guidance / form warn 5 ·
+   round + rest announcements 6 · result / camera lost / rise 7 ·
+   countdown numbers + «ابدأ» 8. A bigger moment cuts hype at once;
+   equal moments queue in order; a stale single announcement (rep
+   count, camera guidance, time left) is replaced by its newest. */
+function playVoice(name, prio, tag){
   prio = prio || 1;
-  if(VOICE_TEXT[name]) say(VOICE_TEXT[name]);
+  var caption = VOICE_TEXT[name] ||
+    (typeof INFO_TEXT !== "undefined" && INFO_TEXT[name]);
+  if(caption) say(caption);
   if(!soundOn) return true;
   ensureAudio();
   var playing = !!voiceName;
-  if(playing && prio < voicePrio) return false;
-  if(playing && prio === voicePrio){
-    if(name.indexOf("elim") === 0) return false;
-    /* never stack stale lines — except the end sequence (result +
-       "مركزك النهائي" + the number clips), which must finish whole */
-    if(voiceQueue.length >= (prio >= 6 ? 4 : 2)) return false;
-    if(voiceQueue.some(function(q){ return q.name === name; })) return true;
-    voiceQueue.push({ name:name, prio:prio });
-    decodeVoice(name).catch(function(){}); /* warm it while it waits */
-    voiceDataset();
-    return true;
-  }
-  if(playing){
-    /* a bigger moment cuts in: stop the current line, drop the queue */
+  if(playing && prio > voicePrio){
+    /* a bigger moment cuts in: stop the current line, drop stale queue */
     voiceToken += 1;
     if(voiceSrc){ try{ voiceSrc.onended = null; voiceSrc.stop(); }catch(e){} voiceSrc = null; }
     if(voiceEl && !voiceEl.paused){ voiceEl.onended = null; voiceEl.pause(); }
     voiceQueue = voiceQueue.filter(function(q){ return q.prio >= prio; });
+    playing = false;
+  } else if(playing){
+    if(prio < voicePrio && prio < 4) return false; /* hype never queues behind info */
+    if(tag && tag.indexOf("single:") === 0)
+      voiceQueue = voiceQueue.filter(function(q){ return q.tag !== tag; });
+    if(voiceQueue.length >= 32) return false;
+    voiceQueue.push({ name:name, prio:prio, tag:tag || "" });
+    decodeVoice(name).catch(function(){}); /* warm it while it waits */
+    voiceDataset();
+    return true;
   }
   var token = ++voiceToken;
   voiceName = name; voicePrio = prio; lastVoiceClip = name;
@@ -2814,6 +2977,58 @@ function playVoice(name, prio){
   return true;
 }
 function sayVoice(name, prio){ return playVoice(name, prio); }
+/* Speak a composed announcement: fragments in order, as one moment.
+   e.g. announce(["info_round","info_num_2","info_ex_pushup",
+   "info_target","info_num_10","info_reps"], 6) */
+function announce(clips, prio, tag){
+  clips = (clips || []).filter(Boolean);
+  if(!clips.length) return false;
+  document.body.dataset.announce = clips.join(",");
+  document.body.dataset.announcePrio = String(prio || 1);
+  clips.forEach(function(c){ decodeVoice(c).catch(function(){}); });
+  if(!playVoice(clips[0], prio, tag)) return false;
+  for(var i = 1; i < clips.length; i++)
+    voiceQueue.push({ name:clips[i], prio:prio || 1, tag:tag || "" });
+  voiceDataset();
+  return true;
+}
+/* Exact spoken numbers from fragments: ٢١ = واحد و عشرون,
+   ١٢١ = مئة و واحد و عشرون, ٣٤٥٦ = ثلاثة آلاف و أربعمئة و ستة و خمسون */
+function numberClips(n){
+  n = Math.max(0, Math.round(+n || 0));
+  if(n < 20) return ["info_num_" + n];
+  if(n < 100){
+    var t = Math.floor(n / 10) * 10, u = n % 10;
+    return u ? ["info_num_" + u, "num_and", "info_num_" + t]
+             : ["info_num_" + t];
+  }
+  if(n < 1000){
+    var h = Math.floor(n / 100) * 100, r = n % 100;
+    return r ? ["info_num_" + h, "num_and"].concat(numberClips(r))
+             : ["info_num_" + h];
+  }
+  if(n === 1000) return ["info_num_1000"];
+  if(n === 2000) return ["info_num_2000"];
+  var k = Math.floor(n / 1000), rem = n % 1000;
+  var head = numberClips(k).concat([k >= 3 ? "info_thousands" : "info_thousand"]);
+  return rem ? head.concat(["num_and"], numberClips(rem)) : head;
+}
+function exerciseClip(kind){ return "info_ex_" + kind; }
+function targetClips(def){
+  if(!def) return [];
+  if(typeof HOLD !== "undefined" && HOLD[def.kind])
+    return numberClips(def.target).concat(["info_hold_seconds"]);
+  var clips = numberClips(def.target).concat(["info_reps"]);
+  if(def.kind === "pausepushup")
+    clips = clips.concat(["info_hold_down", "info_num_3", "info_seconds"]);
+  return clips;
+}
+function limitClips(def){
+  if(!def || (typeof HOLD !== "undefined" && HOLD[def.kind])) return [];
+  if(typeof G !== "undefined" && G && (G.freeSolo || G.challenge)) return [];
+  return ["info_time_limit"].concat(numberClips(def.limit));
+}
+
 function stopVoice(){
   voiceToken += 1;
   voiceQueue = []; voicePrio = 0; voiceName = "";
@@ -2883,13 +3098,13 @@ function tryFullscreen(){
 
 /* ---------------- Game definition ---------------- */
 var EX = {
-  plank:  { name:"بلانك", unit:"ثانية", tip:"جسمك خط واحد مستقيم من الكتف للكعب، والكاميرا تشوفك من الجنب. أول ما تكسر الوضع تخرج فورًا — ما في مهلة." },
-  pushup: { name:"ضغط", unit:"عدّة", tip:"من الجنب: جسمك مستقيم، انزل بصدرك واطلع لحد ما دراعك يفرد. كل عدّة كاملة بتتحسب." },
+  plank:  { name:"بلانك", unit:"ثانية", tip:"جسمك خط واحد مستقيم من الكتف للكعب. تقدر تكون قدام الكاميرا أو من الجنب، المهم جسمك كامل باين. أول ما تكسر الوضع تخرج فورًا — ما في مهلة." },
+  pushup: { name:"ضغط", unit:"عدّة", tip:"قدام الكاميرا أو من الجنب عادي: جسمك مستقيم، انزل بصدرك واطلع لحد ما دراعك يفرد. كل عدّة كاملة بتتحسب." },
   squat:  { name:"سكوات", unit:"عدّة", tip:"انزل بوركك لتحت زي ما بتقعد على كرسي، وبعدين اقف فردة كاملة." },
   lunge:  { name:"لانجز", unit:"عدّة", tip:"خطوة واسعة لقدام وانزل بركبتك لتحت، وبعدين ارجع واقف وبدّل الرجلين." },
   jack:   { name:"قفز جاك", unit:"عدّة", tip:"اقفز وافتح رجليك وارفع دراعيك فوق راسك، وبعدين اقفز واقفل." },
   knees:  { name:"رفع ركب", unit:"عدّة", tip:"اركض في مكانك وارفع كل ركبة لحد مستوى وركك." },
-  sideplank:{ name:"بلانك جانبي", unit:"ثانية", tip:"على جانب واحد: دراع تحت كتفك وجسمك خط مستقيم مائل. أول ما تكسر الوضع تخرج فورًا." },
+  sideplank:{ name:"بلانك جانبي", unit:"ثانية", tip:"على جانب واحد: دراع تحت كتفك وجسمك خط مستقيم مائل. قدام الكاميرا أو من الجنب، المهم جسمك كامل باين. أول ما تكسر الوضع تخرج فورًا." },
   pausepushup:{ name:"ضغط بوقفة تحت", unit:"عدّة", tip:"جولة متقدمة، بجسمك بس بلا أدوات ولا جدار: انزل بصدرك قريب من الأرض، اثبت تحت ٣ ثوانٍ كاملة والكاميرا تعدّ الثبات، وبعدين اطلع لحد ما دراعك يفرد. العدّة ما تتحسب إلا بعد النزول والثبات والطلوع." }
 };
 var PAUSE_HOLD_SECONDS = 3; /* seconds held at the bottom of every pause push-up rep */
@@ -3463,7 +3678,10 @@ function newGame(mode, quick, opts){
     totalReps: 0, totalPlank: 0, over: false, won: false,
     restLeft: 0, restShown: -1, countLeft: 0, countShown: -1,
     elimTimes: [], lastStreakAt: 0, lastTensionSec: -1, lastHeartbeatAt: 0,
-    prevAlive: totalPlayers
+    prevAlive: totalPlayers,
+    timeAnnounced: {}, waitAnnounced: {}, doneAnnounced: false,
+    outsSinceAnnounce: 0, lastAliveAnnounceAt: 0, camLostAnnouncedAt: 0,
+    finalCountShown: -1, elapsedAnnounced: {}
   };
 }
 function aliveCount(){
@@ -3856,12 +4074,12 @@ var LEARN = {
     steps:["انزل على ساعديك، وكوعك تحت كتفك بالضبط.",
            "جسمك خط مستقيم واحد من راسك لكعبك، وشد بطنك.",
            "اثبت بلا ما وركك ينزل أو يطلع — أول ما تكسر الوضع تخرج فورًا، ما في مهلة."],
-    cam:"الكاميرا تشوفك من الجنب، وجسمك كله باين من الراس للكعب." },
+    cam:"قدام الكاميرا أو من الجنب عادي، المهم جسمك كله باين من الراس للكعب." },
   pushup:{ tag:"عدّات · بجسمك بس",
     steps:["يدك تحت كتفك، وجسمك خط مستقيم من راسك لكعبك.",
            "انزل بصدرك قريب من الأرض وكوعك يثنى.",
            "اطلع لحد ما دراعك يفرد كامل — دي عدّة واحدة."],
-    cam:"الكاميرا تشوفك من الجنب، وجسمك كله باين." },
+    cam:"قدام الكاميرا أو من الجنب عادي، المهم جسمك كله باين." },
   squat:{ tag:"عدّات · بجسمك بس",
     steps:["اقف فردة كاملة ورجليك بعرض كتفك.",
            "انزل بوركك لتحت زي ما بتقعد على كرسي، وركبك تثنى.",
@@ -3871,7 +4089,7 @@ var LEARN = {
     steps:["خد خطوة واسعة لقدام.",
            "انزل بركبتك الخلفية قريب من الأرض.",
            "ارجع واقف وبدّل الرجل — كل نزلة وطلعة عدّة."],
-    cam:"الكاميرا تشوفك من الجنب أو قدام، ورجليك باينين كاملين." },
+    cam:"قدام الكاميرا أو من الجنب عادي، ورجليك باينين كاملين." },
   jack:{ tag:"عدّات · بجسمك بس",
     steps:["اقف ورجليك مقفولة ودراعيك جنب جسمك.",
            "اقفز وافتح رجليك وارفع دراعيك فوق راسك.",
@@ -3886,12 +4104,12 @@ var LEARN = {
     steps:["نام على جنبك، وكوعك تحت كتفك بالضبط.",
            "ارفع وركك عن الأرض وجسمك خط مستقيم مائل.",
            "اثبت على الجنب دا — أول ما تكسر الوضع تخرج فورًا."],
-    cam:"الكاميرا تشوفك من قدام، وجسمك كله باين وهو مائل." },
+    cam:"قدام الكاميرا أو من الجنب عادي، المهم جسمك كله باين وهو مائل." },
   pausepushup:{ tag:"متقدم · ثبات تحت · بجسمك بس",
     steps:["انزل بصدرك قريب من الأرض زي الضغط العادي.",
            "اثبت تحت ٣ ثوانٍ كاملة بلا ما تطلع — الكاميرا تعدّ الثبات.",
            "اطلع لحد ما دراعك يفرد — العدّة ما تتحسب إلا بعد النزول والثبات والطلوع."],
-    cam:"الكاميرا تشوفك من الجنب، وجسمك كله باين." },
+    cam:"قدام الكاميرا أو من الجنب عادي، المهم جسمك كله باين." },
   surprise:{ tag:"نقاط ×٢ أو موت مفاجئ",
     steps:["جولة مفاجئة ممكن تظهر من الجولة الرابعة وطالع.",
            "يا نقاط مضاعفة ×٢، يا موت مفاجئ: هدف أكبر ووقت أقل.",
@@ -3946,8 +4164,11 @@ document.addEventListener("keydown", function(e){
 /* ---------------- Camera + MediaPipe Pose ---------------- */
 var MP_BASE = "https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/";
 var pose = null, camStream = null, facing = "user", poseLoopOn = false, poseBusy = false;
-var P = { visible:false, plank:false, horizontal:false, upright:false,
-          elbow:180, knee:180, lastSeen:0, quality:0, torsoSlope:1,
+var P = { visible:false, plank:false, sidePlank:false, horizontal:false,
+          upright:false, elbow:180, knee:180, lastSeen:0, quality:0,
+          torsoSlope:1, torsoVert:1, hipRatio:0.5, view:"",
+          frameState:"notseen", frameCx:0.5, frameCy:0.5,
+          frameW:0, frameH:0, frameAt:0,
           wristsUp:false, ankleSpread:0, kneeUpL:false, kneeUpR:false };
 var repPhase = "up";
 function loadScript(src){
@@ -3997,7 +4218,7 @@ function poseLoop(){
   }
   requestAnimationFrame(poseLoop);
 }
-function mid(a,b){ return { x:(a.x+b.x)/2, y:(a.y+b.y)/2, v:Math.min(a.visibility||0, b.visibility||0) }; }
+function mid(a,b){ return { x:(a.x+b.x)/2, y:(a.y+b.y)/2, z:((a.z||0)+(b.z||0))/2, v:Math.min(a.visibility||0, b.visibility||0) }; }
 function dist(a,b){ var dx=a.x-b.x, dy=a.y-b.y; return Math.sqrt(dx*dx+dy*dy); }
 function angleAt(a,b,c){
   var v1x=a.x-b.x, v1y=a.y-b.y, v2x=c.x-b.x, v2y=c.y-b.y;
@@ -4009,36 +4230,120 @@ function lineDeviation(p, a, b){
   var d = dist(a,b); if(!d) return 0;
   return Math.abs((b.y-a.y)*p.x - (b.x-a.x)*p.y + b.x*a.y - b.y*a.x) / d;
 }
+/* World landmarks are metres in 3D, so angles and body orientation
+   read the same in front of the camera as side-on: a push-up facing
+   the lens bends the same elbows, a plank facing the lens is still
+   horizontal — its torso points at the camera, not across the frame.
+   Front or side, the movement is caught either way. */
+function dist3(a,b){
+  var dx=a.x-b.x, dy=a.y-b.y, dz=(a.z||0)-(b.z||0);
+  return Math.sqrt(dx*dx+dy*dy+dz*dz);
+}
+function angle3(a,b,c){
+  var v1={x:a.x-b.x,y:a.y-b.y,z:(a.z||0)-(b.z||0)};
+  var v2={x:c.x-b.x,y:c.y-b.y,z:(c.z||0)-(b.z||0)};
+  var d=Math.sqrt(v1.x*v1.x+v1.y*v1.y+v1.z*v1.z)*
+        Math.sqrt(v2.x*v2.x+v2.y*v2.y+v2.z*v2.z);
+  if(!d) return 180;
+  return Math.acos(clamp((v1.x*v2.x+v1.y*v2.y+v1.z*v2.z)/d,-1,1))*180/Math.PI;
+}
+function lineDev3(p,a,b){
+  var ab={x:b.x-a.x,y:b.y-a.y,z:(b.z||0)-(a.z||0)};
+  var ap={x:p.x-a.x,y:p.y-a.y,z:(p.z||0)-(a.z||0)};
+  var cx=ab.y*ap.z-ab.z*ap.y, cy=ab.z*ap.x-ab.x*ap.z, cz=ab.x*ap.y-ab.y*ap.x;
+  var d=dist3(a,b); if(!d) return 0;
+  return Math.sqrt(cx*cx+cy*cy+cz*cz)/d;
+}
 function onPoseResults(results){
   drawSkeleton(results.poseLandmarks);
   updateFace(results.poseLandmarks);
   drawFilterOverlay();
   var lm = results.poseLandmarks;
-  if(!lm || lm.length < 29){ P.visible = false; return; }
+  if(!lm || lm.length < 29){
+    P.visible = false; P.frameState = "notseen"; P.frameAt = performance.now();
+    document.body.dataset.frame = "notseen";
+    return;
+  }
+  var wlm = results.poseWorldLandmarks;
+  var hasW = !!(wlm && wlm.length >= 29);
   var sh = mid(lm[11], lm[12]), hip = mid(lm[23], lm[24]),
       knee = mid(lm[25], lm[26]), ank = mid(lm[27], lm[28]);
   var armL = Math.min(lm[11].visibility||0, lm[13].visibility||0, lm[15].visibility||0);
   var armR = Math.min(lm[12].visibility||0, lm[14].visibility||0, lm[16].visibility||0);
   var legL = Math.min(lm[23].visibility||0, lm[25].visibility||0, lm[27].visibility||0);
   var legR = Math.min(lm[24].visibility||0, lm[26].visibility||0, lm[28].visibility||0);
-  P.elbow = armL >= armR ? angleAt(lm[11], lm[13], lm[15]) : angleAt(lm[12], lm[14], lm[16]);
-  P.knee  = legL >= legR ? angleAt(lm[23], lm[25], lm[27]) : angleAt(lm[24], lm[26], lm[28]);
+  var elbowL = hasW ? angle3(wlm[11], wlm[13], wlm[15]) : angleAt(lm[11], lm[13], lm[15]);
+  var elbowR = hasW ? angle3(wlm[12], wlm[14], wlm[16]) : angleAt(lm[12], lm[14], lm[16]);
+  var kneeL = hasW ? angle3(wlm[23], wlm[25], wlm[27]) : angleAt(lm[23], lm[25], lm[27]);
+  var kneeR = hasW ? angle3(wlm[24], wlm[26], wlm[28]) : angleAt(lm[24], lm[26], lm[28]);
+  P.elbow = armL >= armR ? elbowL : elbowR;
+  P.knee  = legL >= legR ? kneeL : kneeR;
   var coreVis = Math.min(sh.v, hip.v);
   var limbVis = Math.max(ank.v, knee.v);
   P.quality = (coreVis + limbVis) / 2;
   P.visible = coreVis > 0.45 && limbVis > 0.3;
+  /* ---- camera framing: is the whole body in the picture? ---- */
+  var idx = [0,11,12,13,14,15,16,23,24,25,26,27,28];
+  var xs = [], ys = [];
+  idx.forEach(function(i){
+    if((lm[i].visibility||0) > 0.35){ xs.push(lm[i].x); ys.push(lm[i].y); }
+  });
+  if(xs.length >= 6){
+    var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+    var minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+    P.frameCx = (minX + maxX) / 2; P.frameCy = (minY + maxY) / 2;
+    P.frameW = maxX - minX; P.frameH = maxY - minY;
+    var clipped = minX < 0.015 || maxX > 0.985 || minY < 0.01 || maxY > 0.99;
+    if(!P.visible) P.frameState = "notseen";
+    else if((P.frameW > 0.94 || P.frameH > 0.97 || clipped) &&
+            Math.abs(P.frameCx - 0.5) <= 0.2) P.frameState = "back";
+    else if(P.frameCx < 0.36) P.frameState = facing === "user" ? "left" : "right";
+    else if(P.frameCx > 0.64) P.frameState = facing === "user" ? "right" : "left";
+    else if(clipped && (minY < 0.01 || maxY > 0.99) && P.frameH > 0.8)
+      P.frameState = "back";
+    else if(P.frameH < 0.40 && P.frameW < 0.34) P.frameState = "closer";
+    else if(P.frameCy < 0.34) P.frameState = "tiltup";
+    else if(P.frameCy > 0.68) P.frameState = "tiltdown";
+    else P.frameState = "ok";
+  } else {
+    P.frameState = "notseen"; P.frameW = 0; P.frameH = 0;
+  }
+  P.frameAt = performance.now();
+  document.body.dataset.frame = P.frameState;
   if(!P.visible) return;
   P.lastSeen = performance.now();
   var torso = dist(sh, hip);
-  var bodyAngle = angleAt(sh, hip, ank);
   var torsoSlope = torso ? Math.abs(sh.y - hip.y) / torso : 1;
-  var hipDev = lineDeviation(hip, sh, ank);
-  var bodyLen = dist(sh, ank);
   P.torsoSlope = torsoSlope;
-  P.horizontal = torsoSlope < 0.62 && sh.y < hip.y + 0.12;
-  P.plank = P.horizontal && bodyAngle > 138 && hipDev < 0.16 * Math.max(bodyLen, 0.001) + 0.035;
-  P.upright = (hip.y - sh.y) > 0.12 && torsoSlope > 0.72;
+  /* torso orientation in 3D: vertical share near 1 standing, near 0
+     in plank/push-up from ANY angle, in between for side plank */
+  var torsoVert = torsoSlope, bodyAngle, hipDevNorm;
+  if(hasW){
+    var wsh = mid(wlm[11], wlm[12]), whip = mid(wlm[23], wlm[24]),
+        wank = mid(wlm[27], wlm[28]);
+    var tLen = dist3(wsh, whip) || 0.001;
+    torsoVert = Math.abs(wsh.y - whip.y) / tLen;
+    bodyAngle = angle3(wsh, whip, wank);
+    hipDevNorm = lineDev3(whip, wsh, wank) / Math.max(dist3(wsh, wank), 0.001);
+  } else {
+    bodyAngle = angleAt(sh, hip, ank);
+    hipDevNorm = lineDeviation(hip, sh, ank) / Math.max(dist(sh, ank), 0.001);
+  }
+  P.torsoVert = torsoVert;
+  P.horizontal = torsoVert < 0.58 || torsoSlope < 0.55;
+  P.plank = torsoVert < 0.62 && bodyAngle > 136 && hipDevNorm < 0.22;
+  P.sidePlank = torsoVert >= 0.22 && torsoVert < 0.78 &&
+    bodyAngle > 132 && hipDevNorm < 0.24 && sh.y < hip.y + 0.06;
+  P.upright = torsoVert > 0.72 && (hip.y - sh.y) > 0.08;
   var shoulderW = Math.max(0.02, dist(lm[11], lm[12]));
+  P.view = shoulderW > 0.13 ? "front" : shoulderW < 0.07 ? "side" : "angle";
+  document.body.dataset.poseView = P.view;
+  document.body.dataset.torsoVert = torsoVert.toFixed(2);
+  document.body.dataset.elbow = String(Math.round(P.elbow));
+  document.body.dataset.knee = String(Math.round(P.knee));
+  /* hip-to-knee gap over torso length: standing ~0.65, squat/lunge
+     bottom ~0.35 — readable from the front, where knee angle is shy */
+  P.hipRatio = (knee.y - hip.y) / Math.max(0.08, torso);
   P.wristsUp = lm[15].y < sh.y - 0.04 && lm[16].y < sh.y - 0.04 &&
     (lm[15].visibility||0) > 0.35 && (lm[16].visibility||0) > 0.35;
   P.ankleSpread = dist(lm[27], lm[28]) / shoulderW;
@@ -5344,6 +5649,7 @@ function hostCheckRope(){
    both are still holding is an honest draw */
 function challengeTimeout(){
   if(!G || G.over || G.verdictPending) return;
+  announce(["info_time_up", "info_wait_result"], 7);
   if(G.challenge === "plank"){
     if(NET.isHost){
       var whyP = "تعادل! الاثنان لسه ثابتين بعد ساعة كاملة.";
@@ -5458,10 +5764,14 @@ function startMatch(mode, quick, opts){
   document.body.dataset.duelroom = "0";
   sfx.matchStart();
   buzz([60, 40, 60]);
-  if(G.demo) sayPool(VOICE_POOLS.start, 3); /* مئة lines: demo only */
-  else if(G.freeSolo) sayPool(VOICE_POOLS.soloHype, 3); /* براك: لا خصوم في الكلام */
-  else if(G.format === "duel") sayPool(VOICE_POOLS.duel, 3);
-  else sayPool(VOICE_POOLS.startSmall, 3); /* real counts, no invented field */
+  /* audio-first: mode + real player count spoken before prep info */
+  if(G.freeSolo) announce(["info_free_solo"], 6);
+  else if(G.challenge)
+    announce([G.challenge === "plank" ? "info_challenge_plank"
+                                      : "info_challenge_rope"], 6);
+  else if(G.format === "duel") announce(["info_both_ready"], 6);
+  else announce(["info_players_count"].concat(numberClips(G.totalPlayers)), 6);
+  if(G.demo) sayPool(VOICE_POOLS.start, 2); /* hype queues under prep info */
   /* prep starts at the shared startAt on the host clock, even if this
      client got here a beat late — the remaining prep is simply shorter */
   nextRound(G.startAt || netNow());
@@ -5534,6 +5844,9 @@ function nextRound(prepStartAt){
   G.kneeState = { L:false, R:false };
   G.pauseHold = 0; G.pauseTick = PAUSE_HOLD_SECONDS; G.lastPauseWarnAt = 0;
   G.lastTensionSec = -1; G.phaseShown = -1; G.countShown = -1;
+  G.timeAnnounced = {}; G.waitAnnounced = {}; G.doneAnnounced = false;
+  G.finalCountShown = -1; G.elapsedAnnounced = {};
+  G.camLostAnnouncedAt = 0;
   if(G.pendingSchedule && G.pendingSchedule.round === G.round &&
      typeof G.pendingSchedule.prepStartAt === "number")
     prepStartAt = G.pendingSchedule.prepStartAt;
@@ -5563,15 +5876,30 @@ function nextRound(prepStartAt){
     : "وقت الاستعداد · " + EX[G.def.kind].name,
     (G.challenge ? challengeRule(G.challenge) : targetTxt) +
     (G.demo ? " · شاهد شكل التمرين"
-     : G.freeSolo ? " · جهّز الكاميرا وخذ وضعك · بلا خسارة، كمّل على راحتك"
-     : " · جهّز الكاميرا وخذ وضعك") +
-    "، بعدها العدّ التنازلي ٥…١ ثم وقت اللعب", G.def.kind, false);
+     : G.freeSolo ? " · قدام الكاميرا أو من الجنب عادي · بلا خسارة، كمّل على راحتك"
+     : " · قدام الكاميرا أو من الجنب عادي، المهم جسمك كامل باين") +
+    "، بعدها عدّ تنازلي مسموع ٥…١، وابدأ لما تسمع «ابدأ»", G.def.kind, false);
   updateChallengeHud();
   phaseCount.textContent = ar(Math.ceil(phaseLeft(G.prepEndAt)));
-  say("وقت الاستعداد يا بطل…");
-  if(G.def.surprise) sayPool(VOICE_POOLS["surprise_" + G.def.surprise], 3);
-  sayPool(["round_" + G.def.kind, "round_" + G.def.kind + "2"], 3);
-  sayPool(VOICE_POOLS.prep, 3); /* queued: the commentator fills the prep */
+  /* prep by voice: round, exercise, exact target (+ limit on round 1;
+     later rounds heard it in rest), front-or-side, take position.
+     Camera guidance then confirms / corrects the framing live. */
+  var prepClips;
+  if(G.challenge){
+    prepClips = ["info_prep", exerciseClip(G.def.kind),
+                 "info_front_or_side_short", "info_get_position"];
+  } else {
+    prepClips = ["info_round"].concat(numberClips(G.round));
+    if(G.solo) prepClips = prepClips.concat(["info_of"], numberClips(G.soloRounds));
+    prepClips = prepClips.concat([exerciseClip(G.def.kind)], targetClips(G.def));
+    if(G.round <= 1) prepClips = prepClips.concat(limitClips(G.def));
+    if(G.def.surprise)
+      prepClips.push(G.def.surprise === "double" ? "info_double_points" : "info_sudden");
+    if(G.hardcore && G.round <= 1) prepClips.push("info_arena_double");
+    if(G.round <= 1 && !G.demo)
+      prepClips = prepClips.concat(["info_front_or_side_short"]);
+  }
+  announce(prepClips, 6, "single:prepinfo");
   updateHUD();
 }
 function scheduleBots(){
@@ -5597,6 +5925,7 @@ function announceElimination(alive){
   sfx.elim();
   elimLighting(false);
   elimSinceVoice += 1;
+  G.outsSinceAnnounce = (G.outsSinceAnnounce || 0) + 1;
   addPoints(2);
   var now = performance.now();
   G.elimTimes.push(now);
@@ -5612,26 +5941,44 @@ function announceElimination(alive){
       sfx.milestone();
       if(alive === 10 || alive === 2) sfx.riser();
     }
-    /* ٧٥/٥٠ lines claim a fraction of a 100 field; outside the demo
-       only pure remaining-count lines are spoken */
+    /* milestone lines name the exact remaining count themselves;
+       ٧٥/٥٠ lines claim a fraction of a 100 field, demo only */
     var voiceOk = G.demo || [30,25,20,15,10,8,5,3,2].indexOf(alive) >= 0;
     if(voiceOk && sayPool(VOICE_POOLS["alive" + alive], 4)){
       elimSinceVoice = 0; lastElimVoiceAt = now;
+      G.outsSinceAnnounce = 0; G.lastAliveAnnounceAt = now;
+    } else {
+      announce(["info_out_remaining"].concat(numberClips(alive)), 4, "single:elim");
+      G.outsSinceAnnounce = 0; G.lastAliveAnnounceAt = now;
     }
     return;
   }
-  /* a wave of falls: the commentator drops a verse on it */
+  /* small real field: every elimination spoken with exact remaining */
+  if(G.totalPlayers <= 15 || alive <= 15){
+    announce(["info_out_remaining"].concat(numberClips(alive)), 4, "single:elim");
+    elimSinceVoice = 0; lastElimVoiceAt = now;
+    G.outsSinceAnnounce = 0; G.lastAliveAnnounceAt = now;
+    return;
+  }
+  /* big field: exact summary at most every ٨ seconds, verse between */
+  if(now - (G.lastAliveAnnounceAt || 0) > 8000 && G.phase === "active"){
+    announce(["info_out"].concat(numberClips(G.outsSinceAnnounce),
+      ["info_remaining_arena"], numberClips(alive)), 4, "single:elim");
+    G.outsSinceAnnounce = 0; G.lastAliveAnnounceAt = now;
+    elimSinceVoice = 0; lastElimVoiceAt = now;
+    return;
+  }
   if(G.phase === "active" && G.elimTimes.length >= 5 && now - G.lastStreakAt > 30000){
     G.lastStreakAt = now;
     G.elimTimes = [];
     showFlash("موجة إقصاء!");
     elimLighting(true);
     sfx.streak();
-    if(sayPool(VOICE_POOLS.streak, 4)){ elimSinceVoice = 0; lastElimVoiceAt = now; }
+    if(sayPool(VOICE_POOLS.streak, 3)){ elimSinceVoice = 0; lastElimVoiceAt = now; }
     return;
   }
-  if(G.phase === "active" && now - lastElimVoiceAt > 3200 &&
-     (elimSinceVoice >= 2 || Math.random() < 0.55)){
+  if(G.phase === "active" && now - lastElimVoiceAt > 7000 &&
+     (elimSinceVoice >= 3 || Math.random() < 0.4)){
     if(sayPool(VOICE_POOLS.elim, 2)){
       elimSinceVoice = 0; lastElimVoiceAt = now;
     }
@@ -5675,7 +6022,7 @@ function startCountdown(){
   overlay.classList.add("counting");
   ovFigure.innerHTML = "";
   ovTitle.textContent = EX[G.def.kind].name + " · " + roundTargetTxt(G.def);
-  ovTarget.textContent = "العدّ التنازلي · وقت اللعب يبدأ بعدها";
+  ovTarget.textContent = "العدّ التنازلي مسموع · ابدأ لما تسمع «ابدأ»";
   ovCount.classList.remove("hidden");
   ovCount.textContent = ar(Math.min(COUNT_SECONDS,
     Math.max(1, Math.ceil(phaseLeft(G.countEndAt)))));
@@ -5688,10 +6035,10 @@ function beginActive(){
   hideOverlay();
   overlay.classList.remove("counting");
   hidePhaseBar();
-  showFlash("وقت اللعب!");
+  showFlash("ابدأ!");
   sfx.go();
-  buzz(70);
-  sayPool(VOICE_POOLS.go, 4);
+  buzz([70, 40, 110]);
+  announce(["info_start"], 8); /* «ابدأ» + whistle + drums: no doubt */
   G.stateVoiceAt = performance.now() + 3200;
   G.plankArmed = !!HOLD[G.def.kind] && (G.demo || camInPosition());
   updateHUD();
@@ -5706,9 +6053,17 @@ function enterWaiting(){
     : G.solo ? "فترة الراحة تبدأ هسي، وبعدها الجولة الجاية"
     : "فترة الراحة تبدأ لما يخلص وقت اللعب للكل", G.def.kind, true);
   phaseCount.textContent = ar(Math.ceil(phaseLeft(G.restStartAt)));
-  say("خلصت يا بطل!");
+  if(!G.doneAnnounced){
+    G.doneAnnounced = true;
+    var waitSec = Math.ceil(phaseLeft(G.restStartAt));
+    var doneClips = ["info_done_round"];
+    if(waitSec > 2)
+      doneClips = doneClips.concat(["info_rest_after"],
+        numberClips(waitSec), ["info_seconds"]);
+    announce(doneClips, 6, "single:done");
+  }
   sayPool(G.freeSolo ? ["done6", "rest5", "rest4"]
-        : G.solo ? VOICE_POOLS.soloDone : VOICE_POOLS.done, 3);
+        : G.solo ? VOICE_POOLS.soloDone : VOICE_POOLS.done, 2);
 }
 function markDone(){
   if(G.over || G.localDone || G.verdictPending) return;
@@ -5810,7 +6165,24 @@ function enterRest(){
   bottomStack.classList.add("hidden");
   restOverlay.classList.remove("hidden");
   document.body.dataset.restNext = next.kind;
-  sayPool(G.solo ? VOICE_POOLS.soloRest : VOICE_POOLS.rest, 3);
+  /* rest by voice, in order: rest, who is left / rounds done, next
+     exercise + exact target + limit, then check the camera — the
+     rest IS the camera-check time, guidance follows live and the
+     last ٣…١ are spoken numbers. */
+  var restClips = ["info_rest"];
+  if(G.solo)
+    restClips = restClips.concat(["info_completed"], numberClips(G.round),
+      ["info_of"], numberClips(G.soloRounds), ["info_rounds"]);
+  else if(aliveCount() - remaining.length <= 15)
+    restClips = restClips.concat(["info_remaining_arena"],
+      numberClips(aliveCount() - remaining.length));
+  restClips = restClips.concat([exerciseClip(next.kind)],
+    targetClips(next), limitClips(next));
+  if(next.surprise)
+    restClips.push(next.surprise === "double" ? "info_double_points" : "info_sudden");
+  if(!G.demo) restClips.push("info_cam_check");
+  announce(restClips, 6, "single:restinfo");
+  sayPool(G.solo ? VOICE_POOLS.soloRest : VOICE_POOLS.rest, 2);
   updateHUD();
 }
 /* Leaving the arena. In 1V1 the host is the referee: the first break
@@ -5823,6 +6195,7 @@ function localOut(reason, message){
     G.localAlive = false;
     G.outSent = true;
     setPhase("verdict");
+    announce(["info_you_out"], 7);
     hideOverlay(); hidePhaseBar();
       showPhaseBar("خرجت…", "", G.def ? G.def.kind : null, true);
     phaseCount.textContent = "…";
@@ -5964,7 +6337,7 @@ function applyDuelContinue(restStartAt){
   G.restEndAt = restStartAt + REST_SECONDS * 1000;
   setPhase("active");
   showFlash("تعادل! جولة حاسمة");
-  say("تعادل! جولة حاسمة.");
+  announce(["info_draw", "info_next_round"], 6);
   enterWaiting();
 }
 function endMatch(won, message, reason){
@@ -6110,29 +6483,50 @@ function endMatch(won, message, reason){
     prepareWinCard(null);
     document.body.dataset.winCard = "0";
   }
-  /* تسعة وتسعون سقطوا is a demo line; a real win gets the plain one */
-  if(G.freeSolo) sayPool(["done6", "rest5", "hype8", "hype10"], 6);
-  else if(G.draw) sayPool(VOICE_POOLS.close, 6);
-  else if(won && G.demo) sayPool(VOICE_POOLS.win, 6);
-  else if(won) sayVoice("win2", 6);
-  else if(plankBreak && Math.random() < 0.5) sayVoice("poem_plankbreak", 6);
+  /* result by voice: Gulf shout first, then the exact numbers —
+     rank / rounds, score or times, points, reps, plank seconds.
+     Nobody needs the screen to know how it ended. */
+  if(G.freeSolo) sayPool(["done6", "rest5", "hype8", "hype10"], 7);
+  else if(G.draw) sayPool(VOICE_POOLS.close, 7);
+  else if(won && G.demo) sayPool(VOICE_POOLS.win, 7);
+  else if(won) sayVoice("win2", 7);
+  else if(plankBreak && Math.random() < 0.5) sayVoice("poem_plankbreak", 7);
   else if(plankBreak) sayPool(
-    reason === "سقطت في بلانك جانبي" ? VOICE_POOLS.loseSide : VOICE_POOLS.losePlank, 6);
+    reason === "سقطت في بلانك جانبي" ? VOICE_POOLS.loseSide : VOICE_POOLS.losePlank, 7);
   else if(competitive && rank <= 10 && G.totalPlayers > 10 &&
-          reason !== "انسحاب") sayPool(VOICE_POOLS.close, 6);
-  else if(reason === "انسحاب") sayPool(VOICE_POOLS.loseQuit, 6);
-  else sayPool(VOICE_POOLS.loseTime, 6);
-  if(!won && !G.draw && competitive && !G.challenge){
-    sayVoice("rank_is", 6);
-    rankClips(rank).forEach(function(c){ sayVoice(c, 6); });
+          reason !== "انسحاب") sayPool(VOICE_POOLS.close, 7);
+  else if(reason === "انسحاب") sayPool(VOICE_POOLS.loseQuit, 7);
+  else sayPool(VOICE_POOLS.loseTime, 7);
+  var resultClips = ["info_result"];
+  if(G.challenge === "plank"){
+    resultClips = resultClips.concat(["info_your_time"],
+      numberClips(Math.round(G.finalElapsed != null ? G.finalElapsed : G.elapsed)),
+      ["info_seconds", "info_opp_time"],
+      numberClips(Math.round(G.oppFinalElapsed != null ? G.oppFinalElapsed : G.elapsed)),
+      ["info_seconds"]);
+  } else if(G.challenge === "rope"){
+    resultClips = resultClips.concat(["info_your_reps"], numberClips(G.reps),
+      ["info_opp_reps"], numberClips(G.oppReps || 0));
+  } else if(G.solo){
+    resultClips = resultClips.concat(["info_completed"],
+      numberClips(G.completedRounds || 0), ["info_of"],
+      numberClips(G.soloRounds), ["info_rounds"]);
+  } else if(competitive){
+    resultClips = resultClips.concat(["info_rank"], numberClips(rank),
+      ["info_of"], numberClips(G.totalPlayers));
+    if((G.completedRounds || 0) > 0)
+      resultClips = resultClips.concat(["info_completed"],
+        numberClips(G.completedRounds), ["info_rounds"]);
   }
-}
-function rankClips(n){
-  if(n >= 100) return ["num_100"];
-  if(n <= 19) return ["num_" + n];
-  var tens = Math.floor(n / 10) * 10, unit = n % 10;
-  if(!unit) return ["num_" + tens];
-  return ["num_" + unit, "num_and", "num_" + tens];
+  if(G.demo) resultClips.push("info_demo_no_points");
+  else resultClips = resultClips.concat(["info_earned"],
+    numberClips(G.points), ["info_points"]);
+  if(G.totalReps > 0)
+    resultClips = resultClips.concat(["info_total_reps"], numberClips(G.totalReps));
+  if(Math.round(G.totalPlank) > 0)
+    resultClips = resultClips.concat(["info_plank_total"],
+      numberClips(Math.round(G.totalPlank)), ["info_seconds"]);
+  announce(resultClips, 7);
 }
 SESSION.points = PROFILE.points; SESSION.matches = PROFILE.matches;
 SESSION.wins = PROFILE.wins; SESSION.bestRank = PROFILE.bestRank;
@@ -6176,25 +6570,89 @@ function confetti(){
 
 /* ---------------- Detection state ---------------- */
 function camReady(){
-  if(!P.visible) return false;
+  if(!P.visible || !G || !G.def) return false;
   var k = G.def.kind;
+  if(k === "sideplank") return P.sidePlank || P.plank;
   if(HOLD[k]) return P.plank;
-  if(k === "pushup" || k === "pausepushup") return P.horizontal && P.elbow > 138;
+  if(k === "pushup" || k === "pausepushup")
+    return P.horizontal && P.elbow > 132; /* front or side */
   if(k === "jack") return P.upright && !P.wristsUp;
   if(k === "knees") return P.upright && !P.kneeUpL && !P.kneeUpR;
-  return P.upright && P.knee > 148;
+  return P.upright && P.knee > 145 && P.hipRatio > 0.55;
 }
-function camInPosition(){ return P.visible && P.plank; }
+function camInPosition(){
+  if(!P.visible) return false;
+  if(G && G.def && G.def.kind === "sideplank") return P.sidePlank || P.plank;
+  return P.plank;
+}
+/* ---- camera check by voice: rest is check time, prep confirms ----
+   The player never has to look: framing problems are spoken the
+   moment they appear (step back, come closer, move to the middle,
+   tilt the camera), and a good frame / correct position is
+   confirmed out loud once per phase. */
+var CAM_GUIDE_CLIPS = {
+  notseen:"info_cam_not_seen", back:"info_cam_back",
+  closer:"info_cam_closer", center:"info_cam_center",
+  left:"info_cam_left", right:"info_cam_right",
+  tiltup:"info_cam_tilt_up", tiltdown:"info_cam_tilt_down"
+};
+var camGuide = { state:"", at:0, phaseKey:"", okSaid:false };
+function camGuideState(context){
+  var fresh = performance.now() - P.lastSeen < 900;
+  var state = fresh ? (P.frameState || "notseen") : "notseen";
+  if(context === "prep" && camReady()) return "position-good";
+  if(context === "rest" && state === "ok") return "frame-ok";
+  if(context === "prep" && state === "ok") return "position-bad";
+  if(context === "prep" && G && G.def &&
+     (HOLD[G.def.kind] || G.def.kind === "pushup" ||
+      G.def.kind === "pausepushup") && state === "closer")
+    return "position-bad"; /* floor position reads small from the front */
+  return state;
+}
+function camGuideClip(state){
+  if(state === "position-good") return "info_cam_position_good";
+  if(state === "frame-ok") return "info_cam_ready";
+  if(state === "position-bad") return "info_cam_position_bad";
+  return CAM_GUIDE_CLIPS[state] || "info_cam_not_seen";
+}
+function camGuideCheck(context){
+  if(!G || G.demo || G.mode !== "camera" || G.over || !G.def) return;
+  var phaseKey = G.round + ":" + G.phase;
+  if(camGuide.phaseKey !== phaseKey)
+    camGuide = { state:"", at:0, phaseKey:phaseKey, okSaid:false };
+  var state = camGuideState(context);
+  var clip = camGuideClip(state);
+  var ok = state === "position-good" || state === "frame-ok";
+  var rc = $("restCam");
+  if(rc && context === "rest") rc.textContent = INFO_TEXT[clip] || "";
+  document.body.dataset.camGuide = state;
+  var now = performance.now();
+  if(ok && camGuide.okSaid) return;
+  if(state === camGuide.state && now - camGuide.at < 4200) return;
+  if(camGuide.state && now - camGuide.at < 1800) return; /* no chatter */
+  camGuide.state = state; camGuide.at = now;
+  if(ok) camGuide.okSaid = true;
+  announce([clip], 5, "single:cam");
+}
 function updateDetectBadge(){
-  if(G.mode !== "camera") return;
+  if(!G || G.mode !== "camera") return;
   var cls = "", txt = "";
-  if(!P.visible){
-    txt = "عدّل الكاميرا";
+  if(G.phase === "rest"){
+    var rs = camGuideState("rest");
+    txt = INFO_TEXT[camGuideClip(rs)] || "شيّك على الكاميرا";
+    cls = rs === "frame-ok" ? "good" : "";
+  } else if(!P.visible){
+    txt = "الكاميرا ما شايفاك — ادخل قدامها";
   } else if(G.phase === "prep" || G.phase === "countdown"){
-    if(camReady()){ cls = "good"; txt = "وضعك صح ✓"; }
-    else txt = "خد وضع " + EX[G.def.kind].name;
+    if(camReady()){ cls = "good"; txt = "وضعك صح والكاميرا شايفاك ✓"; }
+    else {
+      var ps = camGuideState("prep");
+      txt = ps === "position-bad"
+        ? "خد وضع " + EX[G.def.kind].name + " — قدام الكاميرا أو من الجنب"
+        : (INFO_TEXT[camGuideClip(ps)] || "عدّل الكاميرا");
+    }
   } else if(G.phase === "active" && HOLD[G.def.kind]){
-    if(P.plank){ cls = "good"; txt = "ثابت ✓"; }
+    if(camInPosition()){ cls = "good"; txt = "ثابت ✓"; }
     else if(G.freeSolo){ txt = "ارجع للوضع وكمّل"; }
     else { cls = "bad"; txt = "كسرت الوضع!"; }
   } else if(G.phase === "active" && G.def.kind === "pausepushup"){
@@ -6218,22 +6676,39 @@ function countRep(){
   addPoints(G.def.kind === "pausepushup" ? 15 : 10);
   sfx.rep();
   buzz(18);
+  /* every rep spoken by its number — the player is looking at the
+     floor, not the phone. Halfway and the last few name what is
+     left; a newer count replaces a stale queued one. */
   if(G.challenge === "rope"){
-    /* every clean rep pulls the marker to my side, on both phones */
     if(G.online) netSend({ t:"rep", round:G.round, reps:G.reps });
     var diff = G.reps - (G.oppReps || 0);
     if(diff === ROPE_GOAL) showFlash("شدّيت الحبل لآخره!");
-    else if(diff === ROPE_GOAL - 2) sayPool(VOICE_POOLS.almost, 3);
-    else if(diff === 3) sayPool(VOICE_POOLS.ahead, 2);
-    else if(diff === 0 && G.reps >= 5) sayPool(VOICE_POOLS.generic, 2);
+    var ropeClips = numberClips(G.reps);
+    if([3,5,8].indexOf(diff) >= 0)
+      ropeClips = ropeClips.concat(["info_you_ahead", "info_diff"],
+        numberClips(diff));
+    else if([-3,-5,-8].indexOf(diff) >= 0)
+      ropeClips = ropeClips.concat(["info_you_behind", "info_diff"],
+        numberClips(-diff));
+    else if(diff === 0 && G.reps >= 5)
+      ropeClips = ropeClips.concat(["info_tied"]);
+    announce(ropeClips, 4, "single:rep");
     updateHUD();
     if(NET.isHost) hostCheckRope(); /* the host referee calls the end */
     return;
   }
-  if(G.reps === Math.ceil(G.def.target / 2) && G.def.target >= 6)
-    sayPool(VOICE_POOLS.half, 3);
-  if(G.reps === G.def.target - 2 && G.def.target >= 8)
-    sayPool(VOICE_POOLS.almost, 3);
+  var remaining = G.def.target - G.reps;
+  if(remaining <= 0){
+    G.doneAnnounced = true;
+    announce(numberClips(G.reps).concat(["info_done_round"]), 6, "single:rep");
+  } else if(G.reps === Math.ceil(G.def.target / 2) && G.def.target >= 6){
+    announce(numberClips(G.reps).concat(["info_half_target"]), 4, "single:rep");
+  } else if([5,3,2,1].indexOf(remaining) >= 0 && G.def.target >= 8){
+    announce(numberClips(G.reps).concat(["info_remaining_reps"],
+      numberClips(remaining), ["info_reps"]), 5, "single:rep");
+  } else {
+    announce(numberClips(G.reps), 4, "single:rep");
+  }
   updateHUD();
   if(G.reps >= G.def.target) completeRound();
 }
@@ -6256,6 +6731,7 @@ function tick(){
       phaseCount.textContent = ar(pShown);
       if(pShown <= 3 && pShown >= 1){ sfx.restTick(); buzz(25); }
     }
+    camGuideCheck("prep"); /* framing + position, spoken live */
     updateHUD();
     if(now < G.prepEndAt) return;
     document.body.dataset.prep = "";
@@ -6273,6 +6749,7 @@ function tick(){
       ovCount.style.animation = "none"; void ovCount.offsetWidth; ovCount.style.animation = "";
       sfx.count(shown);
       buzz(shown === 1 ? [60, 40, 90] : 40);
+      announce(numberClips(shown), 8, "single:count"); /* ٥…٤…٣…٢…١ بالصوت */
     }
     updateHUD();
     if(now < G.countEndAt) return;
@@ -6290,8 +6767,12 @@ function tick(){
       restCount.textContent = ar(rShown);
       restCount.classList.remove("pop"); void restCount.offsetWidth;
       restCount.classList.add("pop");
-      if(rShown <= 3 && rShown >= 1){ sfx.restTick(); buzz(25); }
+      if(rShown <= 3 && rShown >= 1){
+        sfx.restTick(); buzz(25);
+        announce(numberClips(rShown), 8, "single:restcount");
+      }
     }
+    camGuideCheck("rest"); /* rest is camera-check time */
     restBar.style.width = clamp(G.restLeft / restSeconds() * 100, 0, 100) + "%";
     updateHUD();
     if(now >= G.restEndAt && !G.over){
@@ -6350,6 +6831,11 @@ function tick(){
     if(wShown !== G.phaseShown){
       G.phaseShown = wShown;
       phaseCount.textContent = ar(wShown);
+      if([30,20,10,5].indexOf(wShown) >= 0 && !G.waitAnnounced[wShown]){
+        G.waitAnnounced[wShown] = 1;
+        announce(["info_rest_after"].concat(numberClips(wShown),
+          ["info_seconds"]), 5, "single:wait");
+      }
     }
     updateHUD();
     if(now >= G.restStartAt) enterRest();
@@ -6362,33 +6848,74 @@ function tick(){
   var camLost = G.mode === "camera" && !P.visible && (perfNow - P.lastSeen > 700);
   if(camLost){
     if(!G.camLostSince) G.camLostSince = perfNow;
+    if(perfNow - (G.camLostAnnouncedAt || 0) > 4000){
+      G.camLostAnnouncedAt = perfNow;
+      announce(["info_cam_lost"], 7, "single:camlost");
+    }
     showOverlay("الكاميرا فقدتك!", G.freeSolo ? "ارجع قدامها وكمّل على راحتك" : "", "");
     if(!G.freeSolo && HOLD[G.def.kind] && perfNow - G.camLostSince > 3500){
       hideOverlay();
       localOut("الكاميرا فقدتك", "خرجت في الجولة " + ar(G.round) + ".");
     }
-    /* free solo: the commentator never goes silent while you step
-       back into frame — he keeps calling you back, line after line */
-    if(G.freeSolo && G.stateVoiceAt && perfNow >= G.stateVoiceAt && !voiceName){
-      G.stateVoiceAt = perfNow + 6500 + Math.random() * 2500;
-      sayPool(VOICE_POOLS.soloHype, 1);
-    }
     updateHUD();
     return;
   }
-  G.camLostSince = 0;
+  if(G.camLostSince && G.camLostAnnouncedAt)
+    announce(["info_cam_back_seen"], 5, "single:camback");
+  G.camLostSince = 0; G.camLostAnnouncedAt = 0;
   if(!overlay.classList.contains("hidden")) hideOverlay();
 
-  /* tension: drums + heartbeat as the clock burns / the field shrinks */
+  /* time left by voice: exact thresholds, then ٥…١ spoken numbers.
+     Hold rounds count the hold itself; free-solo holds count what
+     is left to hold. Challenge plank counts elapsed minutes. */
   var leftNow = (G.activeEndAt - now) / 1000;
-  if(!G.freeSolo && leftNow <= 10.05 && leftNow > 0){ /* tension drums: demo too, like the real match */
+  var voiceLeft = G.freeSolo && HOLD[G.def.kind]
+    ? Math.max(0, G.def.target - (G.holdTotal || 0)) : leftNow;
+  var spanSec = G.challenge === "rope" ? ROPE_CAP_SECONDS
+    : HOLD[G.def.kind] ? G.def.target : G.def.limit;
+  if(G.challenge === "plank"){
+    [30,60,120,180,240,300].forEach(function(t){
+      if(G.elapsed >= t && !G.elapsedAnnounced[t]){
+        G.elapsedAnnounced[t] = 1;
+        if(t === 30)
+          announce(["info_elapsed"].concat(numberClips(30), ["info_seconds"]),
+            5, "single:elapsed");
+        else if(t === 60) announce(["info_elapsed", "info_one_minute"], 5, "single:elapsed");
+        else if(t === 120) announce(["info_elapsed", "info_two_minutes"], 5, "single:elapsed");
+        else announce(["info_elapsed"].concat(numberClips(t / 60),
+          ["info_minutes"]), 5, "single:elapsed");
+      }
+    });
+  } else if(!G.freeSolo || HOLD[G.def.kind]){
+    [120,60,30,20,15,10].forEach(function(t){
+      if(voiceLeft <= t + 0.05 && voiceLeft > 5.05 &&
+         spanSec > t + 5 && !G.timeAnnounced[t]){
+        G.timeAnnounced[t] = 1;
+        announce(["info_remaining_time"].concat(numberClips(t),
+          ["info_seconds"]), 5, "single:time");
+        if(t === 10) sayPool(VOICE_POOLS.last10, 2);
+      }
+    });
+    if(spanSec >= 20 && voiceLeft <= spanSec / 2 + 0.05 && voiceLeft > 10.05 &&
+       !G.timeAnnounced.half){
+      G.timeAnnounced.half = 1;
+      announce(["info_half_time"], 5, "single:time");
+    }
+    var finalSec = Math.ceil(voiceLeft);
+    if(voiceLeft <= 5.05 && voiceLeft > 0 && finalSec >= 1 &&
+       finalSec !== G.finalCountShown &&
+       (!G.freeSolo || camInPosition())){
+      G.finalCountShown = finalSec;
+      announce(numberClips(finalSec), 7, "single:finalcount");
+    }
+  }
+  /* tension: drums + heartbeat as the clock burns / the field shrinks */
+  if(!G.freeSolo && leftNow <= 10.05 && leftNow > 0){
     var sec = Math.ceil(leftNow);
     if(sec !== G.lastTensionSec){
       G.lastTensionSec = sec;
       sfx.tension(10 - sec);
     }
-    if(!G.warned10){ G.warned10 = true; sayPool(VOICE_POOLS.last10, 3); }
-    if(leftNow <= 5.05 && !G.warned5){ G.warned5 = true; sayVoice("last5", 4); }
   } else if(G.totalPlayers > 1 && aliveCount() <= 10 &&
             perfNow - G.lastHeartbeatAt > 1100){
     G.lastHeartbeatAt = perfNow;
@@ -6397,8 +6924,9 @@ function tick(){
 
   /* state-aware commentary: ahead, behind, steady, almost — never the
      same sentence twice in a row, music stays low underneath */
-  if(G.stateVoiceAt && perfNow >= G.stateVoiceAt && leftNow > 11){
-    if(voiceName){
+  if(G.stateVoiceAt && perfNow >= G.stateVoiceAt &&
+     (G.freeSolo || leftNow > 11)){
+    if(voiceName || voiceQueue.length){
       G.stateVoiceAt = perfNow + 1800;
     } else {
       /* frequent, varied, about THIS moment of the match */
@@ -6490,52 +7018,60 @@ function tick(){
     if(G.mode === "camera" && P.visible){
       var k = G.def.kind;
       if(k === "pushup" && P.horizontal){
-        if(repPhase === "up" && P.elbow < 100) repPhase = "down";
-        else if(repPhase === "down" && P.elbow > 145){ repPhase = "up"; countRep(); if(G.over || G.phase !== "active") return; }
+        if(repPhase === "up" && P.elbow < 105) repPhase = "down";
+        else if(repPhase === "down" && P.elbow > 142){ repPhase = "up"; countRep(); if(G.over || G.phase !== "active") return; }
       } else if(k === "pausepushup" && P.horizontal){
         /* the rep counts only after all three: down near the ground,
            a full PAUSE_HOLD_SECONDS held at the bottom, then the rise */
-        if(repPhase === "up" && P.elbow < 98){
+        if(repPhase === "up" && P.elbow < 102){
           repPhase = "holding"; G.pauseHold = 0; G.pauseTick = PAUSE_HOLD_SECONDS;
           sfx.restTick(); buzz(20);
-        } else if(repPhase === "holding" && P.elbow < 115){
+          announce(["info_hold_down"].concat(numberClips(PAUSE_HOLD_SECONDS)),
+            6, "single:pausehold"); /* اثبت تحت… ثلاثة */
+        } else if(repPhase === "holding" && P.elbow < 120){
           G.pauseHold += dt;
           var holdLeft = Math.ceil(PAUSE_HOLD_SECONDS - G.pauseHold);
           if(holdLeft < G.pauseTick && holdLeft >= 1){
             G.pauseTick = holdLeft; sfx.restTick(); buzz(15);
+            announce(numberClips(holdLeft), 6, "single:pausehold");
           }
           if(G.pauseHold >= PAUSE_HOLD_SECONDS){
             repPhase = "held"; sfx.holdDone(); buzz([40, 30, 60]);
             showFlash("اطلع!");
+            announce(["info_rise"], 7, "single:pausehold");
           }
-        } else if(repPhase === "holding" && P.elbow >= 125){
+        } else if(repPhase === "holding" && P.elbow >= 128){
           /* rose before the hold finished: no rep, go down and hold again */
           repPhase = "up"; G.pauseHold = 0;
           if(perfNow - G.lastPauseWarnAt > 4000){
             G.lastPauseWarnAt = perfNow;
-            say("طلعت بدري يا بطل! العدّة ما اتحسبت — انزل واثبت تحت " +
-              ar(PAUSE_HOLD_SECONDS) + " ثوانٍ كاملة");
+            announce(["info_early_rise"], 6, "single:pausehold");
           }
-        } else if(repPhase === "held" && P.elbow > 145){
+        } else if(repPhase === "held" && P.elbow > 142){
           repPhase = "up"; G.pauseHold = 0;
           countRep(); if(G.over || G.phase !== "active") return;
         }
       } else if(k === "pausepushup" && repPhase !== "up" && G.formBadTime > 0.6){
         repPhase = "up"; G.pauseHold = 0; /* body left the push-up line mid-rep */
-      } else if((k === "squat" || k === "lunge") && P.torsoSlope > 0.5){
-        var downAt = k === "squat" ? 115 : 112;
-        if(repPhase === "up" && P.knee < downAt) repPhase = "down";
-        else if(repPhase === "down" && P.knee > 152){ repPhase = "up"; countRep(); if(G.over || G.phase !== "active") return; }
-      } else if(k === "jack" && P.torsoSlope > 0.55){
+      } else if((k === "squat" || k === "lunge") && P.torsoVert > 0.5){
+        /* front or side: knee angle (3D) or hip drop both read the dip */
+        var downAt = k === "squat" ? 118 : 115;
+        var hipDownAt = k === "squat" ? 0.45 : 0.48;
+        if(repPhase === "up" && (P.knee < downAt || P.hipRatio < hipDownAt))
+          repPhase = "down";
+        else if(repPhase === "down" && P.knee > 150 && P.hipRatio > 0.55){
+          repPhase = "up"; countRep(); if(G.over || G.phase !== "active") return;
+        }
+      } else if(k === "jack" && P.torsoVert > 0.55){
         if(repPhase === "closed" && P.wristsUp && P.ankleSpread > 1.15) repPhase = "open";
         else if(repPhase === "open" && !P.wristsUp){ repPhase = "closed"; countRep(); if(G.over || G.phase !== "active") return; }
-      } else if(k === "knees" && P.torsoSlope > 0.55){
+      } else if(k === "knees" && P.torsoVert > 0.55){
         if(P.kneeUpL && !G.kneeState.L){ G.kneeState.L = true; countRep(); if(G.over || G.phase !== "active") return; }
         if(!P.kneeUpL) G.kneeState.L = false;
         if(P.kneeUpR && !G.kneeState.R){ G.kneeState.R = true; countRep(); if(G.over || G.phase !== "active") return; }
         if(!P.kneeUpR) G.kneeState.R = false;
       }
-      var formOk = (k === "pushup" || k === "pausepushup") ? P.horizontal : P.torsoSlope > 0.5;
+      var formOk = (k === "pushup" || k === "pausepushup") ? P.horizontal : P.torsoVert > 0.5;
       if(!formOk){
         G.formBadTime += dt;
         if(G.formBadTime > 1.6 && perfNow - G.lastWarnAt > 12000){
@@ -7132,6 +7668,67 @@ function renderRoomStatus(){
     formatWait(waitLeftMs()) + "</span>";
   document.body.dataset.roomStatus = el.textContent;
 }
+/* Lobby by voice: joined / left, opponent ready, both ready, ready
+   count — the player may already be standing in position. */
+var lobbyVoicePrev = null, lobbyVoiceAt = 0, lobbyWaitAnnounced = {};
+function lobbyVoiceCheck(){
+  if(!NET.connected || NET.started || NET.counting ||
+     document.body.dataset.inroom !== "1"){ lobbyVoicePrev = null; return; }
+  var me = myPlayer();
+  var opp = NET.players.filter(function(pl){ return pl.id !== NET.id; })[0] || null;
+  var cur = { count:NET.players.length, ready:readyCount(),
+    iReady:!!(me && me.ready), oppReady:!!(opp && opp.ready),
+    duel:NET.format === "duel" };
+  var prev = lobbyVoicePrev;
+  lobbyVoicePrev = cur;
+  if(!prev || prev.duel !== cur.duel) return; /* first sight: no announcement */
+  var now = performance.now();
+  if(cur.duel && cur.ready >= 2 && prev.ready < 2){
+    announce(["info_both_ready"], 6, "single:lobby");
+    lobbyVoiceAt = now; return;
+  }
+  if(cur.duel && cur.oppReady && !cur.iReady && !prev.oppReady){
+    announce(["info_opp_ready"], 5, "single:lobby");
+    lobbyVoiceAt = now; return;
+  }
+  if(cur.duel && cur.iReady && !cur.oppReady && !prev.iReady){
+    announce(["info_you_ready_wait"], 5, "single:lobby");
+    lobbyVoiceAt = now; return;
+  }
+  if(now - lobbyVoiceAt < 3000) return;
+  if(cur.count > prev.count){
+    announce(["info_player_joined", "info_ready_count"]
+      .concat(numberClips(cur.ready), ["info_of"], numberClips(cur.count)),
+      4, "single:lobby");
+    lobbyVoiceAt = now;
+  } else if(cur.count < prev.count){
+    announce(["info_player_left", "info_ready_count"]
+      .concat(numberClips(cur.ready), ["info_of"], numberClips(cur.count)),
+      4, "single:lobby");
+    lobbyVoiceAt = now;
+  } else if(!cur.duel && cur.ready !== prev.ready && cur.ready >= 2){
+    announce(["info_ready_count"].concat(numberClips(cur.ready),
+      ["info_of"], numberClips(cur.count)), 4, "single:lobby");
+    lobbyVoiceAt = now;
+  }
+}
+function lobbyWaitVoiceCheck(){
+  if(!NET.connected || NET.started || NET.counting) return;
+  var leftMs = 0;
+  if(NET.dailyRoom && Date.now() < dailyWindow().startAt)
+    leftMs = dailyWindow().startAt - Date.now();
+  else if(NET.format !== "duel" && readyCount() >= 2 && NET.waitEndsAt)
+    leftMs = waitLeftMs();
+  if(!leftMs) return;
+  var left = Math.ceil(leftMs / 1000);
+  [60,30,10].forEach(function(t){
+    if(left <= t && left > t - 2 && !lobbyWaitAnnounced[t]){
+      lobbyWaitAnnounced[t] = 1;
+      announce(["info_starts_in"].concat(numberClips(t), ["info_seconds"]),
+        5, "single:lobbywait");
+    }
+  });
+}
 function renderRoster(){
   var duel = NET.format === "duel", ready = readyCount();
   var list = $("rosterList");
@@ -7179,6 +7776,7 @@ function renderRoster(){
   document.body.dataset.lobbyReady = String(ready);
   document.body.dataset.lobbyAllReady = allReady() ? "1" : "0";
   document.body.dataset.lobbyCounting = NET.counting ? "1" : "0";
+  lobbyVoiceCheck();
 }
 function publishRoster(){
   if(!NET.connected || !NET.isHost) return;
@@ -7378,6 +7976,7 @@ function beginLobbyCountdown(msg){
       el.textContent = ar(shown);
       el.style.animation = "none"; void el.offsetWidth; el.style.animation = "";
       sfx.count(shown); buzz(shown === 1 ? [60, 40, 90] : 40);
+      announce(numberClips(shown), 8, "single:lobbycount");
     }
     if(left <= 0){
       clearInterval(NET.countTimer); NET.countTimer = null;
@@ -7418,6 +8017,7 @@ setInterval(function(){
   if(!NET.connected || document.body.dataset.inroom !== "1") return;
   if(!NET.players.length) return;
   renderMatchmaking();
+  lobbyWaitVoiceCheck();
   if(NET.isHost && !NET.started && !NET.counting &&
      NET.format !== "duel" &&
      ((NET.waitEndsAt && Date.now() >= NET.waitEndsAt) ||
@@ -7662,6 +8262,7 @@ function handleNet(msg){
     }
   } else if(msg.t === "done" && G && G.online && !G.over){
     if(msg.round === G.round){
+      if(!G.doneSet[msg.from]) announce(["info_opponent_done"], 4, "single:oppdone");
       G.doneSet[msg.from] = true;
       lkTileStat(msg.from, "خلّص ✓");
       if(NET.isHost){
@@ -7707,7 +8308,15 @@ function handleNet(msg){
       lkTileStat(msg.from, ar(G.oppReps) + " عدّة");
       var rDiff = G.reps - G.oppReps;
       if(rDiff === -ROPE_GOAL) showFlash("الحبل وصل طرف صديقك!");
-      else if(rDiff === -3) sayPool(VOICE_POOLS.behind, 2);
+      if([-8,-5,-3,0,3,5,8].indexOf(rDiff) >= 0 && G.oppReps >= 3){
+        var oppClips = ["info_opp_reps"].concat(numberClips(G.oppReps));
+        if(rDiff > 0) oppClips = oppClips.concat(["info_diff"],
+          numberClips(rDiff), ["info_for_you"]);
+        else if(rDiff < 0) oppClips = oppClips.concat(["info_diff"],
+          numberClips(-rDiff), ["info_against_you"]);
+        else oppClips = oppClips.concat(["info_tied"]);
+        announce(oppClips, 4, "single:oppdiff");
+      }
       updateChallengeHud();
       if(NET.isHost) hostCheckRope();
     }
@@ -7935,8 +8544,11 @@ function startDemoLobby(){
   paint();
   updateMusicLevel();
   var fill = setInterval(function(){
+    var before = joined;
     joined = Math.min(100, joined + (joined < 70 ? 3 : 2));
     paint();
+    if(before < 50 && joined >= 50)
+      announce(["info_players_count"].concat(numberClips(50)), 4, "single:demojoined");
     if(joined >= 100){
       clearInterval(fill);
       $("demoLobbyStatus").textContent = "اكتملت الحلبة! تبدأ الآن";
@@ -7946,6 +8558,7 @@ function startDemoLobby(){
         $("demoLobbyStatus").textContent = "تبدأ بعد " + ar(n) + "…";
         document.body.dataset.demoCountdown = ar(n);
         sfx.count(n + 2);
+        if(n >= 1) announce(numberClips(n), 8, "single:democount");
         n -= 1;
         if(n < 0){
           clearInterval(count);
@@ -8079,6 +8692,7 @@ function camFallback(){
   var me = myPlayer();
   if(me && me.ready) setReady(false);
   netStatus("اسمح بالكاميرا من الإعدادات، وبعدين اضغط «أنا جاهز».");
+  announce(["info_cam_not_seen"], 6, "single:camfail");
   renderRoster();
 }
 function startLobbyCamera(){
