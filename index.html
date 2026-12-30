@@ -2124,7 +2124,8 @@ function buzz(pattern){
 
 /* ---------------- Sound effects (synthesized: drums, whistle, crowd) ---------------- */
 var audioCtx = null, soundOn = true, noiseBuf = null;
-var drumGain = null, voiceGain = null, voiceComp = null;
+var drumGain = null, voiceGain = null, voiceComp = null, sfxGain = null;
+var duckedNow = false;
 var lastBoomAt = 0, lastBuzzAt = 0;
 function ensureAudio(){
   if(!audioCtx){
@@ -2136,6 +2137,11 @@ function ensureAudio(){
        drums duck under him the instant he speaks. */
     drumGain = audioCtx.createGain(); drumGain.gain.value = 1;
     drumGain.connect(audioCtx.destination);
+    /* whistle / cheer / tones ride their own bus so they duck under
+       speech too — before, they bypassed the drum duck entirely and
+       landed on top of the commentator at full level */
+    sfxGain = audioCtx.createGain(); sfxGain.gain.value = 1;
+    sfxGain.connect(audioCtx.destination);
     voiceComp = audioCtx.createDynamicsCompressor();
     voiceComp.threshold.value = -14; voiceComp.knee.value = 18;
     voiceComp.ratio.value = 4; voiceComp.attack.value = 0.004;
@@ -2196,7 +2202,7 @@ function tone(freq, dur, type, gain, slideTo, delay){
   if(slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur);
   g.gain.setValueAtTime(gain || 0.12, t);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(audioCtx.destination);
+  o.connect(g); g.connect(sfxGain || audioCtx.destination);
   o.start(t); o.stop(t + dur + 0.03);
 }
 function noiseHit(dur, fType, f0, f1, gain, delay, q){
@@ -2210,7 +2216,7 @@ function noiseHit(dur, fType, f0, f1, gain, delay, q){
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(gain, t + Math.min(0.06, dur * 0.25));
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  src.connect(f); f.connect(g); g.connect(audioCtx.destination);
+  src.connect(f); f.connect(g); g.connect(sfxGain || audioCtx.destination);
   src.start(t); src.stop(t + dur + 0.03);
 }
 var activeDrumNodes = [];
@@ -2264,7 +2270,7 @@ function whistle(dur, delay, vol){
   g.gain.exponentialRampToValueAtTime(.035 * (vol || 1), t + .03);
   g.gain.setValueAtTime(.035 * (vol || 1), t + Math.max(.03, dur - .05));
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(audioCtx.destination);
+  o.connect(g); g.connect(sfxGain || audioCtx.destination);
   o.start(t); lfo.start(t); o.stop(t + dur + .03); lfo.stop(t + dur + .03);
 }
 function cheer(dur, vol){
@@ -2362,10 +2368,36 @@ function musicLevelTarget(){
             !endEl.classList.contains("hidden")){
     lvl = 0.8;
   }
-  if(typeof voiceName !== "undefined" && voiceName) lvl *= 0.38; /* voice first, drums under */
   return lvl;
 }
+function applyDuck(){
+  /* ONE duck for everything that is not speech: war drums drop to a
+     clear background pulse and whistle/cheer/tones drop under the
+     voice the instant speech starts (already-scheduled beats too),
+     then both glide back smoothly when speech ends. */
+  if(!audioCtx || !drumGain) return;
+  var speaking = (typeof voiceName !== "undefined" && !!voiceName);
+  if(speaking === duckedNow &&
+     document.body.dataset.drumDuck !== undefined) return;
+  duckedNow = speaking;
+  var t = audioCtx.currentTime;
+  var tau = speaking ? 0.045 : 0.28; /* fast down, smooth return */
+  try{
+    drumGain.gain.cancelScheduledValues(t);
+    drumGain.gain.setTargetAtTime(speaking ? 0.16 : 1, t, tau);
+    if(sfxGain){
+      sfxGain.gain.cancelScheduledValues(t);
+      sfxGain.gain.setTargetAtTime(speaking ? 0.3 : 1, t, tau);
+    }
+  }catch(e){
+    drumGain.gain.value = speaking ? 0.16 : 1;
+    if(sfxGain) sfxGain.gain.value = speaking ? 0.3 : 1;
+  }
+  document.body.dataset.drumDuck = speaking ? "0.16" : "1";
+  document.body.dataset.sfxDuck = speaking ? "0.3" : "1";
+}
 function scheduleDrums(){
+  applyDuck();
   var bpm = musicTempo(), target = musicLevelTarget();
   document.body.dataset.musicLevel = target.toFixed(3);
   document.body.dataset.musicBpm = String(bpm);
@@ -2389,15 +2421,7 @@ function scheduleDrums(){
 }
 function updateMusicLevel(){
   document.body.dataset.music = musicOn ? "on" : "off";
-  /* instant duck: drums already scheduled in the next fraction of a
-     second still drop under the commentator, not just future beats */
-  if(audioCtx && drumGain){
-    var duck = (typeof voiceName !== "undefined" && voiceName) ? 0.32 : 1;
-    try{
-      drumGain.gain.setTargetAtTime(duck, audioCtx.currentTime, 0.06);
-    }catch(e){ drumGain.gain.value = duck; }
-    document.body.dataset.drumDuck = String(duck);
-  }
+  applyDuck();
   scheduleDrums();
 }
 function startMusic(){
@@ -2796,13 +2820,19 @@ function sayPool(pool, prio){
    muted prime racing a real line — while the drums kept beating.
    HTMLAudio remains only as a fallback if fetch/decode ever fails. */
 var voiceEl = null, voiceQueue = [], voicePrio = 0, voiceName = "";
-var voiceSrc = null, voiceToken = 0, voiceStartedAt = 0;
+var voiceSrc = null, voiceClipGain = null, voiceToken = 0, voiceStartedAt = 0;
+var voiceCurrent = null;      /* the ONE utterance speaking now */
+var voiceSeq = 0, voiceGapTimer = null, voiceWatchdog = null;
+var voiceActiveSources = 0;   /* proof: never above 1 */
 var lastElimVoiceAt = 0, elimSinceVoice = 0, lastElimClip = "";
 var voiceBuffers = {}, voiceBufferOrder = [], voicePreloaded = false;
 var VOICE_CACHE_MAX = 72; /* short info fragments + commentary: LRU, warmed ahead */
 function voiceDataset(){
   document.body.dataset.voiceQueue = String(voiceQueue.length);
   document.body.dataset.voiceBuffers = String(voiceBufferOrder.length);
+  document.body.dataset.voiceActive = voiceCurrent ? "1" : "0";
+  document.body.dataset.voiceSources = String(voiceActiveSources);
+  document.body.dataset.voicePrio = String(voicePrio);
   if(audioCtx) document.body.dataset.audioCtxState = audioCtx.state;
 }
 function decodeVoice(name){
@@ -2836,7 +2866,8 @@ function decodeVoice(name){
   while(voiceBufferOrder.length > VOICE_CACHE_MAX){
     var old = voiceBufferOrder.shift();
     if(old !== name && old !== voiceName &&
-       !voiceQueue.some(function(q){ return q.name === old; }))
+       !voiceQueue.some(function(q){ return q.clips.indexOf(old) >= 0; }) &&
+       !(voiceCurrent && voiceCurrent.clips.indexOf(old) >= 0))
       delete voiceBuffers[old];
     else voiceBufferOrder.push(old);
     if(voiceBufferOrder.length <= VOICE_CACHE_MAX) break;
@@ -2872,39 +2903,200 @@ function primeVoice(){
   }
   voiceDataset();
 }
-function finishVoice(token){
-  if(token !== voiceToken) return;
-  voiceSrc = null; voicePrio = 0; voiceName = "";
-  document.body.dataset.voicePlaying = "0";
+/* ---------------- ONE speech queue, strict priority ----------------
+   Every spoken thing is an UTTERANCE: a group of clips that always
+   plays together, in order, never interleaved with another group.
+   Exactly one utterance speaks at a time. Priorities:
+     hype 1 · elim verse 2 · done/rest verse 3 ·
+     rep count + exact eliminations 4 ·
+     time left / camera + form guidance 5 ·
+     round + rest announcements 6 ·
+     result / camera lost / rise / final count 7 ·
+     countdown numbers + «ابدأ» 8
+   Guidance, counts, time and essential instructions (>=5) preempt
+   commentary with a short clean fade and throw away every stale
+   queued line below them. Commentary never stacks: at most ONE
+   commentary line waits, the newest replaces the older, and every
+   queued utterance expires — a line that missed its moment is
+   dropped, never spoken late. */
+function utteranceTtl(prio, tag){
+  if(/count|pausehold/.test(tag)) return 950;    /* a number is now or never */
+  if(/:rep|:oppdiff|:oppdone/.test(tag)) return 2600;
+  if(/:elim|:demojoined/.test(tag)) return 4200;
+  if(/cam|time|elapsed|lobby/.test(tag)) return 4500;
+  if(prio >= 8) return 1400;
+  if(prio === 7) return 7000;
+  if(prio === 6) return 9000;
+  if(prio === 5) return 5000;
+  if(prio === 4) return 3800;
+  return 5200; /* commentary: fresh or dropped */
+}
+function voiceCaption(name){
+  return VOICE_TEXT[name] ||
+    (typeof INFO_TEXT !== "undefined" && INFO_TEXT[name]);
+}
+function dropQueued(pred){
+  var before = voiceQueue.length;
+  voiceQueue = voiceQueue.filter(function(q){ return !pred(q); });
+  var dropped = before - voiceQueue.length;
+  if(dropped)
+    document.body.dataset.voiceDropped =
+      String((+document.body.dataset.voiceDropped || 0) + dropped);
+  return dropped;
+}
+function enqueueVoice(clips, prio, tag){
+  clips = (clips || []).filter(Boolean);
+  if(!clips.length) return false;
+  prio = prio || 1; tag = tag || "";
+  if(!soundOn){
+    var cap = voiceCaption(clips[0]);
+    if(cap) say(cap);
+    return true;
+  }
+  ensureAudio();
+  clips.forEach(function(c){ decodeVoice(c).catch(function(){}); });
+  var now = performance.now();
+  var u = { clips:clips, idx:0, prio:prio, tag:tag, seq:++voiceSeq,
+            enqueuedAt:now, expiresAt:now + utteranceTtl(prio, tag) };
+  /* a newer single (rep count, camera note, countdown number…)
+     replaces its queued older self outright */
+  if(tag.indexOf("single:") === 0)
+    dropQueued(function(q){ return q.tag === tag; });
+  if(!voiceCurrent){
+    if(voiceGapTimer){ clearTimeout(voiceGapTimer); voiceGapTimer = null; }
+    startUtterance(u);
+    return true;
+  }
+  var cur = voiceCurrent;
+  var sameSingle = tag && tag === cur.tag && tag.indexOf("single:") === 0;
+  var essential = prio >= 5;
+  if((sameSingle && prio >= cur.prio) ||
+     (prio > cur.prio && (essential || cur.prio <= 2))){
+    /* urgent guidance/count cuts in cleanly; everything stale below
+       it — and every waiting commentary line — is thrown away */
+    dropQueued(function(q){
+      return q.prio < prio || (essential && q.prio <= 3);
+    });
+    document.body.dataset.voicePreempted =
+      String((+document.body.dataset.voicePreempted || 0) + 1);
+    preemptCurrent(u);
+    return true;
+  }
+  /* waiting room: commentary keeps only its newest line */
+  if(prio <= 3) dropQueued(function(q){ return q.prio <= 3; });
+  if(voiceQueue.length >= 6){
+    if(prio <= 3){
+      document.body.dataset.voiceDropped =
+        String((+document.body.dataset.voiceDropped || 0) + 1);
+      return false;
+    }
+    var worst = voiceQueue.slice().sort(function(a, b){
+      return a.prio - b.prio || a.seq - b.seq;
+    })[0];
+    dropQueued(function(q){ return q === worst; });
+  }
+  voiceQueue.push(u);
+  voiceDataset();
+  return true;
+}
+function startUtterance(u){
+  voiceCurrent = u;
+  voicePrio = u.prio;
+  voiceName = u.clips[0];
+  document.body.dataset.announce = u.clips.join(",");
+  document.body.dataset.announcePrio = String(u.prio);
+  var cap = voiceCaption(u.clips[0]);
+  if(cap) say(cap); /* caption when it is actually spoken, not queued */
   if(typeof updateMusicLevel === "function") updateMusicLevel();
   voiceDataset();
-  if(voiceQueue.length && soundOn){
-    var q = voiceQueue.shift();
-    playVoice(q.name, q.prio);
-  }
+  playCurrentClip();
 }
-function startVoiceBuffer(name, prio, token, buf){
-  if(token !== voiceToken || !soundOn) return;
+function playCurrentClip(){
+  var u = voiceCurrent;
+  if(!u) return;
+  var name = u.clips[u.idx];
+  var token = ++voiceToken;
+  voiceName = name;
+  lastVoiceClip = name;
+  recentVoiceClips.push(name);
+  if(recentVoiceClips.length > 10) recentVoiceClips.shift();
+  document.body.dataset.voice = name;
+  document.body.dataset.voicePlaying = "loading";
+  if(typeof updateMusicLevel === "function") updateMusicLevel();
+  voiceDataset();
+  var settled = false;
+  var timer = setTimeout(function(){
+    if(settled || token !== voiceToken) return;
+    settled = true;
+    startVoiceFallback(name, token); /* decode hung: element path */
+  }, 2500);
+  decodeVoice(name).then(function(buf){
+    if(settled || token !== voiceToken) return;
+    settled = true; clearTimeout(timer);
+    startVoiceBuffer(name, token, buf);
+  }, function(err){
+    if(settled || token !== voiceToken) return;
+    settled = true; clearTimeout(timer);
+    document.body.dataset.voiceError =
+      (err && err.message) || "decode-failed";
+    startVoiceFallback(name, token);
+  });
+}
+function startVoiceBuffer(name, token, buf){
+  if(token !== voiceToken || !soundOn || !voiceCurrent) return;
   var ctx = ensureAudio();
-  if(!ctx){ startVoiceFallback(name, prio, token); return; }
+  if(!ctx){ startVoiceFallback(name, token); return; }
+  if(voiceSrc){ /* never two speech sources, whatever raced us here */
+    try{ voiceSrc.onended = null; voiceSrc.stop(); }catch(e){}
+    voiceSrc = null;
+  }
   var src = ctx.createBufferSource();
   src.buffer = buf;
-  src.connect(voiceGain || ctx.destination);
-  voiceSrc = src;
+  var g = ctx.createGain();
+  var t = ctx.currentTime;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(1, t + 0.018); /* no click */
+  src.connect(g); g.connect(voiceGain || ctx.destination);
+  voiceSrc = src; voiceClipGain = g;
   voiceStartedAt = performance.now();
+  voiceActiveSources += 1;
   document.body.dataset.voice = name;
   document.body.dataset.voiceEngine = "webaudio";
   document.body.dataset.voicePlaying = "1";
   document.body.dataset.voiceError = "";
   document.body.dataset.voicePlays =
     String((+document.body.dataset.voicePlays || 0) + 1);
-  src.onended = function(){ finishVoice(token); };
+  src.onended = function(){
+    voiceActiveSources = Math.max(0, voiceActiveSources - 1);
+    if(voiceSrc === src){ voiceSrc = null; voiceClipGain = null; }
+    voiceDataset();
+    finishClip(token);
+  };
   try{ src.start(0); }
-  catch(e){ startVoiceFallback(name, prio, token); return; }
+  catch(e){
+    voiceActiveSources = Math.max(0, voiceActiveSources - 1);
+    voiceSrc = null; voiceClipGain = null;
+    startVoiceFallback(name, token);
+    return;
+  }
+  /* watchdog: if iOS eats onended, the queue must not jam forever */
+  clearTimeout(voiceWatchdog);
+  var check = function(){
+    if(token !== voiceToken) return;
+    if(document.hidden || (audioCtx && audioCtx.state !== "running")){
+      voiceWatchdog = setTimeout(check, 1000);
+      return;
+    }
+    try{ src.onended = null; src.stop(); }catch(e){}
+    voiceActiveSources = Math.max(0, voiceActiveSources - 1);
+    if(voiceSrc === src){ voiceSrc = null; voiceClipGain = null; }
+    finishClip(token);
+  };
+  voiceWatchdog = setTimeout(check, (buf.duration + 1.6) * 1000);
   voiceDataset();
 }
-function startVoiceFallback(name, prio, token){
-  if(token !== voiceToken || !soundOn) return;
+function startVoiceFallback(name, token){
+  if(token !== voiceToken || !soundOn || !voiceCurrent) return;
   var el = ensureVoiceEl();
   document.body.dataset.voice = name;
   document.body.dataset.voiceEngine = "htmlaudio";
@@ -2912,10 +3104,10 @@ function startVoiceFallback(name, prio, token){
   document.body.dataset.voicePlays =
     String((+document.body.dataset.voicePlays || 0) + 1);
   el.muted = false; el.volume = 1;
-  el.onended = function(){ finishVoice(token); };
+  el.onended = function(){ finishClip(token); };
   el.onerror = function(){
     document.body.dataset.voiceError = "fallback-error";
-    finishVoice(token);
+    finishClip(token);
   };
   el.src = "assets/voice/" + name + ".mp3";
   var p = el.play();
@@ -2923,74 +3115,91 @@ function startVoiceFallback(name, prio, token){
     document.body.dataset.voiceError = "";
   }, function(err){
     document.body.dataset.voiceError = (err && err.name) || "play-refused";
-    finishVoice(token);
+    finishClip(token);
   });
   voiceDataset();
 }
-/* Voice priorities — information the player cannot see always wins:
-   hype 1 · elim verse 2 · done/rest verse 3 · rep count + exact
-   eliminations 4 · time left / camera guidance / form warn 5 ·
-   round + rest announcements 6 · result / camera lost / rise 7 ·
-   countdown numbers + «ابدأ» 8. A bigger moment cuts hype at once;
-   equal moments queue in order; a stale single announcement (rep
-   count, camera guidance, time left) is replaced by its newest. */
-function playVoice(name, prio, tag){
-  prio = prio || 1;
-  var caption = VOICE_TEXT[name] ||
-    (typeof INFO_TEXT !== "undefined" && INFO_TEXT[name]);
-  if(caption) say(caption);
-  if(!soundOn) return true;
-  ensureAudio();
-  var playing = !!voiceName;
-  if(playing && prio > voicePrio){
-    /* a bigger moment cuts in: stop the current line, drop stale queue */
-    voiceToken += 1;
-    if(voiceSrc){ try{ voiceSrc.onended = null; voiceSrc.stop(); }catch(e){} voiceSrc = null; }
-    if(voiceEl && !voiceEl.paused){ voiceEl.onended = null; voiceEl.pause(); }
-    voiceQueue = voiceQueue.filter(function(q){ return q.prio >= prio; });
-    playing = false;
-  } else if(playing){
-    if(prio < voicePrio && prio < 4) return false; /* hype never queues behind info */
-    if(tag && tag.indexOf("single:") === 0)
-      voiceQueue = voiceQueue.filter(function(q){ return q.tag !== tag; });
-    if(voiceQueue.length >= 32) return false;
-    voiceQueue.push({ name:name, prio:prio, tag:tag || "" });
-    decodeVoice(name).catch(function(){}); /* warm it while it waits */
-    voiceDataset();
-    return true;
+function finishClip(token){
+  if(token !== voiceToken) return;
+  clearTimeout(voiceWatchdog);
+  var u = voiceCurrent;
+  if(u && u.idx + 1 < u.clips.length){
+    u.idx += 1;               /* next fragment of the same moment */
+    playCurrentClip();
+    return;
   }
-  var token = ++voiceToken;
-  voiceName = name; voicePrio = prio; lastVoiceClip = name;
-  recentVoiceClips.push(name);
-  if(recentVoiceClips.length > 10) recentVoiceClips.shift();
-  document.body.dataset.voice = name;
-  document.body.dataset.voicePlaying = "loading";
+  voiceCurrent = null; voicePrio = 0; voiceName = "";
+  document.body.dataset.voicePlaying = "0";
   if(typeof updateMusicLevel === "function") updateMusicLevel();
   voiceDataset();
-  decodeVoice(name).then(function(buf){
-    startVoiceBuffer(name, prio, token, buf);
-  }, function(err){
-    document.body.dataset.voiceError =
-      (err && err.message) || "decode-failed";
-    startVoiceFallback(name, prio, token);
+  /* a breath between moments, then the highest-priority fresh line */
+  clearTimeout(voiceGapTimer);
+  voiceGapTimer = setTimeout(function(){
+    voiceGapTimer = null;
+    if(voiceCurrent || !soundOn) return;
+    var now = performance.now();
+    dropQueued(function(q){ return now > q.expiresAt; });
+    if(!voiceQueue.length){ voiceDataset(); return; }
+    voiceQueue.sort(function(a, b){
+      return b.prio - a.prio || a.seq - b.seq;
+    });
+    startUtterance(voiceQueue.shift());
+  }, 80);
+}
+function fadeOutCurrent(done){
+  /* clean 70ms fade instead of a hard cut mid-word */
+  var src = voiceSrc, g = voiceClipGain;
+  voiceToken += 1; /* invalidate every pending callback of the old line */
+  clearTimeout(voiceWatchdog);
+  voiceSrc = null; voiceClipGain = null;
+  if(src && g && audioCtx){
+    var t = audioCtx.currentTime;
+    try{
+      g.gain.cancelScheduledValues(t);
+      g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    }catch(e){}
+    src.onended = function(){
+      voiceActiveSources = Math.max(0, voiceActiveSources - 1);
+      voiceDataset();
+    };
+    try{ src.stop(t + 0.085); }catch(e){
+      voiceActiveSources = Math.max(0, voiceActiveSources - 1);
+    }
+    setTimeout(done, 90);
+  } else if(voiceEl && !voiceEl.paused){
+    var el = voiceEl, steps = 0;
+    el.onended = null; el.onerror = null;
+    var iv = setInterval(function(){
+      steps += 1;
+      el.volume = Math.max(0, 1 - steps / 4);
+      if(steps >= 4){ clearInterval(iv); el.pause(); el.volume = 1; }
+    }, 18);
+    setTimeout(done, 90);
+  } else {
+    done();
+  }
+}
+function preemptCurrent(u){
+  var old = voiceCurrent;
+  voiceCurrent = u;          /* reserve the floor at once: nothing */
+  voicePrio = u.prio;        /* else can slip in during the fade  */
+  voiceName = u.clips[0];
+  voiceDataset();
+  fadeOutCurrent(function(){
+    if(voiceCurrent === u) startUtterance(u);
   });
-  return true;
+}
+function playVoice(name, prio, tag){
+  return enqueueVoice([name], prio, tag);
 }
 function sayVoice(name, prio){ return playVoice(name, prio); }
-/* Speak a composed announcement: fragments in order, as one moment.
+/* Speak a composed announcement as ONE moment: its fragments play
+   together in order or not at all — never interleaved, never late.
    e.g. announce(["info_round","info_num_2","info_ex_pushup",
    "info_target","info_num_10","info_reps"], 6) */
 function announce(clips, prio, tag){
-  clips = (clips || []).filter(Boolean);
-  if(!clips.length) return false;
-  document.body.dataset.announce = clips.join(",");
-  document.body.dataset.announcePrio = String(prio || 1);
-  clips.forEach(function(c){ decodeVoice(c).catch(function(){}); });
-  if(!playVoice(clips[0], prio, tag)) return false;
-  for(var i = 1; i < clips.length; i++)
-    voiceQueue.push({ name:clips[i], prio:prio || 1, tag:tag || "" });
-  voiceDataset();
-  return true;
+  return enqueueVoice(clips, prio, tag);
 }
 /* Exact spoken numbers from fragments: ٢١ = واحد و عشرون,
    ١٢١ = مئة و واحد و عشرون, ٣٤٥٦ = ثلاثة آلاف و أربعمئة و ستة و خمسون */
@@ -3029,11 +3238,11 @@ function limitClips(def){
   return ["info_time_limit"].concat(numberClips(def.limit));
 }
 
+
 function stopVoice(){
-  voiceToken += 1;
-  voiceQueue = []; voicePrio = 0; voiceName = "";
-  if(voiceSrc){ try{ voiceSrc.onended = null; voiceSrc.stop(); }catch(e){} voiceSrc = null; }
-  if(voiceEl){ voiceEl.onended = null; voiceEl.pause(); }
+  voiceQueue = []; voiceCurrent = null; voicePrio = 0; voiceName = "";
+  clearTimeout(voiceGapTimer); voiceGapTimer = null;
+  fadeOutCurrent(function(){});
   document.body.dataset.voicePlaying = "0";
   if(typeof updateMusicLevel === "function") updateMusicLevel();
   voiceDataset();
@@ -6038,7 +6247,7 @@ function beginActive(){
   showFlash("ابدأ!");
   sfx.go();
   buzz([70, 40, 110]);
-  announce(["info_start"], 8); /* «ابدأ» + whistle + drums: no doubt */
+  announce(["info_start"], 8, "single:count"); /* «ابدأ» now, whistle ducked under it */
   G.stateVoiceAt = performance.now() + 3200;
   G.plankArmed = !!HOLD[G.def.kind] && (G.demo || camInPosition());
   updateHUD();
@@ -8913,6 +9122,10 @@ syncFormatUI();
 syncChallengeUI();
 syncPaceUI();
 showTab("play");
+/* diagnostics hook: lets a test drive the one speech queue directly */
+window.__fbrAudio = { announce:announce, sayVoice:sayVoice, sfx:sfx,
+  ensureAudio:ensureAudio, primeVoice:primeVoice, startMusic:startMusic,
+  numberClips:numberClips, stopVoice:stopVoice };
 })();
 </script>
 </body>
